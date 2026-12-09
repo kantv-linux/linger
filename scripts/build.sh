@@ -1,0 +1,656 @@
+#!/usr/bin/env bash
+#
+# build.sh — build a locally runnable Linger (TeamHub + Node Services + Web).
+#
+# Run from the repository root:
+#   ./scripts/build.sh preflight   check host prerequisites
+#   ./scripts/build.sh build       install deps, compile, build the Computer
+#                                  release, assemble out/linger/
+#   ./scripts/build.sh run         ensure the local database, start the stack
+#   ./scripts/build.sh stop        stop the stack and the local database
+#   ./scripts/build.sh clean       remove out/
+#   ./scripts/build.sh help        show this help
+#
+# The release tree (out/linger/) maps onto a local install layout:
+#   linger          start script for the local stack
+#   bin/            teamhub, migrate, account (Go)
+#   web/            static Web bundle
+#   services/       Node Services (dist/, prompts/, this checkout's node_modules)
+#   config/         VERSION and notes
+#
+# Node Services still resolves workspace packages from this checkout, so the
+# tree is runnable in place on a developer machine. A fully relocatable
+# package (no checkout) is a later trim step.
+#
+# Telemetry, logs and PIDs go under .linger-runtime/ — never secrets.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${PROJECT_ROOT}"
+
+OUT_DIR="${PROJECT_ROOT}/out"
+RELEASE_NAME="linger"
+RELEASE_PATH="${OUT_DIR}/${RELEASE_NAME}"
+RUNTIME_DIR="${PROJECT_ROOT}/.linger-runtime/build"
+LOG_DIR="${RUNTIME_DIR}/logs"
+VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -1)"
+VERSION="${VERSION:-0.0.0}"
+
+# Host toolchain pins (see CONTRIBUTING.md / .node-version / apps/*/go.mod).
+NODE_MIN="26.5.0"
+NODE_MAX="27"
+PNPM_PIN="11.7.0"
+GO_MIN="1.26.0"
+
+RED=$'\033[0;31m'
+GREEN=$'\033[0;32m'
+YELLOW=$'\033[1;33m'
+NC=$'\033[0m'
+
+log()  { printf '%s[%s]%s %s\n' "${GREEN}" "$(date '+%Y-%m-%d %H:%M:%S')" "${NC}" "$*"; }
+warn() { printf '%s[warning]%s %s\n' "${YELLOW}" "${NC}" "$*" >&2; }
+die()  { printf '%s[error]%s %s\n' "${RED}" "${NC}" "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------------------
+# version helpers
+# ---------------------------------------------------------------------------
+
+version_ge() {
+    # version_ge A B  →  true when A >= B (dotted numeric)
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]
+}
+
+version_lt() {
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ] && [ "$1" != "$2" ]
+}
+
+# ---------------------------------------------------------------------------
+# preflight
+# ---------------------------------------------------------------------------
+
+check_command() {
+    local name="$1" hint="$2"
+    command -v "${name}" >/dev/null 2>&1 || die "missing '${name}' — ${hint}"
+}
+
+preflight() {
+    log "preflight: checking host tools for Linger ${VERSION}"
+
+    check_command node  "install Node.js ${NODE_MIN}+ (see .node-version)"
+    check_command pnpm  "install pnpm ${PNPM_PIN}: npm install -g pnpm@${PNPM_PIN}"
+    check_command go    "install Go ${GO_MIN}+ (see apps/teamhub/go.mod)"
+    check_command psql  "install PostgreSQL 17 with pgvector (see docs/local-postgresql.md)"
+    check_command pg_config "PostgreSQL development files are required to verify pgvector"
+
+    # Node: >= NODE_MIN, < NODE_MAX (package.json engines)
+    local node_raw node_ver
+    node_raw="$(node -v)"
+    node_ver="${node_raw#v}"
+    version_ge "${node_ver}" "${NODE_MIN}" \
+        || die "Node ${node_raw} is older than ${NODE_MIN}"
+    version_lt "${node_ver}" "${NODE_MAX}" \
+        || die "Node ${node_raw} is newer than ${NODE_MAX} (package.json engines)"
+
+    # pnpm: pin the lockfile version (packageManager field).
+    local pnpm_ver
+    pnpm_ver="$(pnpm -v)"
+    if [ "${pnpm_ver}" != "${PNPM_PIN}" ]; then
+        warn "pnpm ${pnpm_ver} differs from packageManager pin ${PNPM_PIN}; continuing"
+    fi
+
+    # Go: go.mod toolchain go1.26.5
+    local go_ver
+    go_ver="$(go env GOVERSION)"
+    go_ver="${go_ver#go}"
+    version_ge "${go_ver}" "${GO_MIN}" \
+        || die "Go ${go_ver} is older than ${GO_MIN}"
+
+    # PostgreSQL 17 + pgvector (hard requirement for TeamHub / Memory).
+    local pg_ver pgvector_so pgvector_control
+    pg_ver="$(pg_config --version 2>/dev/null | awk '{print $2}')"
+    case "${pg_ver}" in
+        17.*) log "preflight: PostgreSQL ${pg_ver}" ;;
+        "")   die "pg_config did not report a version" ;;
+        *)    die "PostgreSQL ${pg_ver} found; Linger expects 17.x (see CONTRIBUTING.md)" ;;
+    esac
+    pgvector_so="$(pg_config --pkglibdir 2>/dev/null)/vector.so"
+    pgvector_control="$(pg_config --sharedir 2>/dev/null)/extension/vector.control"
+    [ -f "${pgvector_so}" ] || die "pgvector not installed (${pgvector_so} missing)"
+    [ -f "${pgvector_control}" ] || die "pgvector control file missing (${pgvector_control})"
+    log "preflight: pgvector found at ${pgvector_so}"
+
+    # Voice recording is optional; warn only.
+    if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+        warn "ffmpeg/ffprobe not on PATH — voice recording will be unavailable"
+    fi
+
+    # Layout sanity: this script must live in <repo>/scripts and see package.json.
+    [ -f "${PROJECT_ROOT}/package.json" ] || die "run from the Linger repository root"
+    [ -d "${PROJECT_ROOT}/apps/teamhub" ] || die "apps/teamhub is missing from this checkout"
+
+    log "preflight: OK"
+    printf '\n'
+    printf '  node     %s\n' "${node_raw}"
+    printf '  pnpm     %s\n' "${pnpm_ver}"
+    printf '  go       %s\n' "${go_ver}"
+    printf '  postgres %s + pgvector\n' "${pg_ver}"
+    printf '\n'
+}
+
+# ---------------------------------------------------------------------------
+# build
+# ---------------------------------------------------------------------------
+
+build_go_binaries() {
+    log "build: Go binaries (teamhub, migrate, account)"
+    mkdir -p "${RELEASE_PATH}/bin"
+    (
+        cd "${PROJECT_ROOT}/apps/teamhub"
+        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/teamhub" ./cmd/teamhub
+        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/migrate" ./cmd/migrate
+        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/account" ./cmd/account
+    )
+    log "build: Go binaries → ${RELEASE_PATH}/bin"
+}
+
+build_node_services() {
+    log "build: Node Services"
+    # Workspace packages serve compiled dist/ exports under the
+    # "linger-production" condition the launcher runs with; build them in the
+    # order apps/node-services/Dockerfile uses.
+    pnpm --filter @linger/wire-contracts build
+    pnpm --filter @linger/document-files build
+    pnpm --filter @linger/document-model build
+    pnpm --filter @linger/knowledge-format build
+    pnpm --filter @linger/service-kit build
+    pnpm --filter @linger/voice-runtime build
+    pnpm --filter @linger/node-services build
+    rm -rf "${RELEASE_PATH}/services"
+    mkdir -p "${RELEASE_PATH}/services/dist"
+    # Node Services locates its prompts and workers from its package directory
+    # (src/paths.ts), which is the parent of dist/ — so keep the packaged
+    # runtime layout (apps/desktop/scripts/build-native-runtime.mjs): dist/
+    # beside prompts/, with node_modules from this checkout so the external
+    # packages resolve. A fully relocatable copy is a later trim step.
+    cp -a "${PROJECT_ROOT}/apps/node-services/dist/." "${RELEASE_PATH}/services/dist/"
+    cp -a "${PROJECT_ROOT}/apps/node-services/prompts" "${RELEASE_PATH}/services/prompts"
+    ln -s ../../../apps/node-services/node_modules "${RELEASE_PATH}/services/node_modules"
+    cat > "${RELEASE_PATH}/services/package.json" <<'EOF'
+{
+  "name": "@linger/node-services",
+  "private": true,
+  "type": "module"
+}
+EOF
+    [ -f "${RELEASE_PATH}/services/dist/main.js" ] \
+        || die "Node Services build did not produce services/dist/main.js"
+    log "build: Node Services → ${RELEASE_PATH}/services"
+}
+
+build_web() {
+    log "build: Web assets"
+    pnpm --filter @linger/web build
+    local web_dist="${PROJECT_ROOT}/apps/web/dist"
+    [ -d "${web_dist}" ] || die "Web build did not produce apps/web/dist"
+    rm -rf "${RELEASE_PATH}/web"
+    mkdir -p "${RELEASE_PATH}/web"
+    cp -a "${web_dist}/." "${RELEASE_PATH}/web/"
+    log "build: Web → ${RELEASE_PATH}/web"
+}
+
+# The host platform the Computer release builds for when
+# COMPUTER_RELEASE_TARGETS is unset.
+computer_release_target() {
+    local os arch
+    case "$(uname -s)" in
+        Linux) os=linux ;;
+        Darwin) os=darwin ;;
+        *) die "unsupported host for the Computer release: $(uname -s)" ;;
+    esac
+    case "$(uname -m)" in
+        x86_64) arch=x64 ;;
+        aarch64 | arm64) arch=arm64 ;;
+        *) die "unsupported host architecture: $(uname -m)" ;;
+    esac
+    printf '%s-%s' "${os}" "${arch}"
+}
+
+# The Agent Service serves this release to "Connect your computer" through
+# /install (apps/node-services/src/agent/runner-gateway/install-route.ts).
+build_computer_release() {
+    log "build: Computer release"
+    local targets="${COMPUTER_RELEASE_TARGETS:-$(computer_release_target)}"
+    node "${PROJECT_ROOT}/scripts/prepare-local-computer-release.mjs" \
+        --targets "${targets}"
+    [ -f "${PROJECT_ROOT}/.linger-runtime/computer-release/release.json" ] \
+        || die "Computer release build did not produce release.json"
+    log "build: Computer release → ${PROJECT_ROOT}/.linger-runtime/computer-release"
+}
+
+write_launcher() {
+    log "build: writing launcher"
+    cat > "${RELEASE_PATH}/linger" <<'LAUNCHER'
+#!/usr/bin/env bash
+# Start the locally built Linger stack (TeamHub, Node Services, Web).
+# Built by scripts/build.sh; run as out/linger/linger.
+set -euo pipefail
+
+TREE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Checkout root: out/linger/linger → out/linger → out → repo
+REPO_ROOT="$(cd "${TREE_DIR}/../.." && pwd)"
+export NODE_ENV="${NODE_ENV:-production}"
+# Serve the assembled web/ bundle; static-host.mjs stays in the checkout so its
+# workspace imports (sirv, negotiator) resolve.
+export LINGER_WEB_ROOT="${LINGER_WEB_ROOT:-${TREE_DIR}/web}"
+
+# Environment: local defaults first, then the ignored root .env if present.
+load_env() {
+    local file="$1"
+    [ -f "${file}" ] || return 0
+    set -a
+    # shellcheck disable=SC1090
+    . "${file}"
+    set +a
+}
+load_env "${REPO_ROOT}/scripts/local-defaults.env"
+load_env "${REPO_ROOT}/.env"
+
+# Node Services resolves a relative COMPUTER_RELEASE_DIR against a root the
+# release tree computes differently (src/paths.ts); pin it to the checkout.
+case "${COMPUTER_RELEASE_DIR:-}" in
+    /*) ;;
+    "") COMPUTER_RELEASE_DIR="${REPO_ROOT}/.linger-runtime/computer-release" ;;
+    *) COMPUTER_RELEASE_DIR="${REPO_ROOT}/${COMPUTER_RELEASE_DIR}" ;;
+esac
+export COMPUTER_RELEASE_DIR
+
+PID_FILE="${REPO_ROOT}/.linger-runtime/stack.pids"
+PIDS=()
+cleanup() {
+    local pid
+    for pid in "${PIDS[@]:-}"; do
+        [ -n "${pid}" ] && kill "${pid}" 2>/dev/null || true
+    done
+    rm -f "${PID_FILE}"
+}
+trap cleanup EXIT INT TERM
+
+log() { printf '[linger] %s\n' "$*"; }
+
+log "migrating the TeamHub database"
+"${TREE_DIR}/bin/migrate"
+
+# One owner account for this stack, as scripts/prepare-local-owner.mjs creates
+# for pnpm dev; the password stays in .linger-runtime/local-owner.json.
+OWNER_FILE="${REPO_ROOT}/.linger-runtime/local-owner.json"
+if [ -f "${OWNER_FILE}" ]; then
+    OWNER_EMAIL="$(OWNER_FILE="${OWNER_FILE}" node -p "JSON.parse(require('node:fs').readFileSync(process.env.OWNER_FILE, 'utf8')).owner_email")"
+    OWNER_PASSWORD="$(OWNER_FILE="${OWNER_FILE}" node -p "JSON.parse(require('node:fs').readFileSync(process.env.OWNER_FILE, 'utf8')).owner_password")"
+    printf '%s' "${OWNER_PASSWORD}" | "${TREE_DIR}/bin/account" create-owner --email "${OWNER_EMAIL}" --password-stdin
+else
+    OWNER_EMAIL="${OWNER_EMAIL:-owner@linger.local}"
+    OWNER_PASSWORD="$(od -An -N10 -tx1 /dev/urandom | tr -d ' \n')"
+    printf '%s' "${OWNER_PASSWORD}" | "${TREE_DIR}/bin/account" create-owner --email "${OWNER_EMAIL}" --password-stdin
+    printf '%s' "${OWNER_PASSWORD}" | "${TREE_DIR}/bin/account" set-password --email "${OWNER_EMAIL}" --password-stdin
+    mkdir -p "$(dirname "${OWNER_FILE}")"
+    printf '{\n  "owner_email": "%s",\n  "owner_password": "%s"\n}\n' "${OWNER_EMAIL}" "${OWNER_PASSWORD}" > "${OWNER_FILE}"
+    chmod 600 "${OWNER_FILE}"
+    log "owner account ready (password saved in ${OWNER_FILE})"
+fi
+
+log "starting TeamHub"
+"${TREE_DIR}/bin/teamhub" &
+PIDS+=($!)
+
+log "starting Node Services"
+node --conditions=linger-production "${TREE_DIR}/services/dist/main.js" &
+PIDS+=($!)
+
+log "starting Web on http://localhost:${PORT:-3000}"
+# The static host only forwards a path prefix when its upstream is set
+# (apps/web/static-host.mjs serviceProxyRoutes), so wire the local services.
+PORT="${PORT:-3000}" \
+TEAMHUB_BASE_URL="${TEAMHUB_BASE_URL:-http://127.0.0.1:8080}" \
+TEAMHUB_NODE_SERVICES_URL="${TEAMHUB_NODE_SERVICES_URL:-http://127.0.0.1:4319}" \
+TEAMHUB_DOCUMENT_RUNTIME_URL="${TEAMHUB_DOCUMENT_RUNTIME_URL:-http://127.0.0.1:4321}" \
+    node "${REPO_ROOT}/apps/web/static-host.mjs" &
+PIDS+=($!)
+
+mkdir -p "$(dirname "${PID_FILE}")"
+printf 'teamhub %s\nnode-services %s\nweb %s\nlinger %s\n' \
+    "${PIDS[0]}" "${PIDS[1]}" "${PIDS[2]}" "$$" > "${PID_FILE}"
+
+log "stack up (pids: ${PIDS[*]}); Ctrl-C to stop"
+wait
+LAUNCHER
+    chmod +x "${RELEASE_PATH}/linger"
+}
+
+write_metadata() {
+    mkdir -p "${RELEASE_PATH}/config"
+    printf '%s\n' "${VERSION}" > "${RELEASE_PATH}/config/VERSION"
+    cat > "${RELEASE_PATH}/package.json" <<EOF
+{
+  "name": "${RELEASE_NAME}",
+  "version": "${VERSION}",
+  "private": true
+}
+EOF
+    cat > "${RELEASE_PATH}/config/README.txt" <<EOF
+Linger ${VERSION} — locally built release tree (scripts/build.sh)
+
+  ./linger     start TeamHub + Node Services + Web
+  bin/         teamhub, migrate, account
+  services/    Node Services (needs this checkout's node_modules)
+  web/         static Web bundle
+
+Prerequisites at runtime:
+  - PostgreSQL 17 with pgvector (TEAMHUB_DATABASE_URL in .env or the environment)
+  - Node.js ${NODE_MIN}+
+  - pnpm workspace node_modules from the checkout (not yet relocatable)
+
+A fully relocatable package without a checkout is a later trim step.
+EOF
+}
+
+assemble_release_tree() {
+    log "build: assembling ${RELEASE_PATH}"
+    mkdir -p "${RELEASE_PATH}"
+    write_launcher
+    write_metadata
+    log "build: done → ${RELEASE_PATH}"
+    printf '\n'
+    printf '  run:  %s/linger\n' "${RELEASE_PATH}"
+    printf '  stop: Ctrl-C in that terminal\n'
+    printf '\n'
+}
+
+build() {
+    preflight
+    mkdir -p "${LOG_DIR}"
+    log "build: pnpm install --frozen-lockfile"
+    pnpm install --frozen-lockfile
+    build_go_binaries
+    build_node_services
+    build_web
+    build_computer_release
+    assemble_release_tree
+}
+
+clean() {
+    rm -rf "${OUT_DIR}"
+    log "clean: removed ${OUT_DIR}"
+}
+
+# ---------------------------------------------------------------------------
+# run / stop
+# ---------------------------------------------------------------------------
+
+load_env() {
+    local file="$1"
+    [ -f "${file}" ] || return 0
+    set -a
+    # shellcheck disable=SC1090
+    . "${file}"
+    set +a
+}
+
+# ensure_database provisions the PostgreSQL that TEAMHUB_DATABASE_URL names the
+# way docs/local-postgresql.md does: a user-space cluster in ~/.local/pgsql
+# with the role, database and pgvector extension it needs. Anything already
+# reachable and provisioned is left alone.
+ensure_database() {
+    local url="${TEAMHUB_DATABASE_URL:?TEAMHUB_DATABASE_URL is required}"
+    local db_user db_password db_name db_host db_port redacted
+    db_user="$(U="${url}" node -p "decodeURIComponent(new URL(process.env.U).username)")"
+    db_password="$(U="${url}" node -p "decodeURIComponent(new URL(process.env.U).password)")"
+    db_name="$(U="${url}" node -p "decodeURIComponent(new URL(process.env.U).pathname.slice(1))")"
+    db_host="$(U="${url}" node -p "new URL(process.env.U).hostname")"
+    db_port="$(U="${url}" node -p "new URL(process.env.U).port || '5432'")"
+    [ -n "${db_name}" ] || die "TEAMHUB_DATABASE_URL names no database"
+    redacted="postgres://${db_user}@${db_host}:${db_port}/${db_name}"
+
+    if PGCONNECT_TIMEOUT=5 psql "${url}" -w -tAc "SELECT 1" >/dev/null 2>&1; then
+        if [ "$(PGCONNECT_TIMEOUT=5 psql "${url}" -w -tAc \
+            "SELECT 1 FROM pg_extension WHERE extname='vector'")" = "1" ]; then
+            log "database: ${redacted} is ready"
+            return
+        fi
+        log "database: enabling pgvector on ${redacted}"
+        PGCONNECT_TIMEOUT=5 psql "${url}" -w -v ON_ERROR_STOP=1 \
+            -c "CREATE EXTENSION IF NOT EXISTS vector"
+        return
+    fi
+
+    case "${db_host}" in
+        localhost|127.0.0.1|::1) ;;
+        *) die "cannot reach ${redacted}; start that PostgreSQL or fix TEAMHUB_DATABASE_URL" ;;
+    esac
+
+    local pgdata="${HOME}/.local/pgsql/data"
+    if [ ! -d "${pgdata}" ]; then
+        log "database: creating the local PostgreSQL cluster in ${pgdata}"
+        initdb -D "${pgdata}" --encoding=UTF8 --locale=C
+    fi
+    if ! pg_isready -h 127.0.0.1 -p "${db_port}" -q; then
+        log "database: starting PostgreSQL"
+        pg_ctl -D "${pgdata}" -l "${HOME}/.local/pgsql/server.log" start
+    fi
+
+    log "database: creating the role, database and pgvector extension"
+    psql -d postgres -v ON_ERROR_STOP=1 \
+        -v db_user="${db_user}" -v db_password="${db_password}" -v db_name="${db_name}" \
+        <<'SQL' \
+        || die "could not provision ${redacted}; another PostgreSQL may already use port ${db_port}"
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'db_user', :'db_password')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'db_user') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', :'db_name', :'db_user')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db_name') \gexec
+SQL
+    psql -d "${db_name}" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector"
+
+    PGCONNECT_TIMEOUT=5 psql "${url}" -w -tAc "SELECT 1" >/dev/null 2>&1 \
+        || die "database still unreachable at ${redacted}; see ${HOME}/.local/pgsql/server.log"
+    log "database: ${redacted} is ready"
+}
+
+run_stack() {
+    [ -x "${RELEASE_PATH}/linger" ] \
+        || die "no release tree at ${RELEASE_PATH}; run scripts/build.sh build first"
+    load_env "${PROJECT_ROOT}/scripts/local-defaults.env"
+    load_env "${PROJECT_ROOT}/.env"
+    ensure_database
+    exec "${RELEASE_PATH}/linger"
+}
+
+# stop_stack stops the stack run started, the local Computer daemon the
+# /install route enrolled for this web origin, and the local PostgreSQL
+# cluster ensure_database manages (docs/local-postgresql.md). A PostgreSQL
+# named by TEAMHUB_DATABASE_URL outside this machine keeps running.
+stop_stack() {
+    load_env "${PROJECT_ROOT}/scripts/local-defaults.env"
+    load_env "${PROJECT_ROOT}/.env"
+    stop_stack_processes
+    stop_local_computer
+    stop_local_database
+}
+
+# stop_stack_processes stops the PIDs out/linger/linger records in
+# .linger-runtime/stack.pids.
+stop_stack_processes() {
+    local pid_file="${PROJECT_ROOT}/.linger-runtime/stack.pids"
+    if [ ! -f "${pid_file}" ]; then
+        log "no running stack recorded in ${pid_file}"
+        return 0
+    fi
+    local name pid cmd entry i pending
+    local victims=()
+    while read -r name pid; do
+        [ -n "${pid:-}" ] || continue
+        cmd="$(ps -p "${pid}" -o args= 2>/dev/null || true)"
+        if [ -z "${cmd}" ]; then
+            log "stack: ${name} (${pid}) already exited"
+            continue
+        fi
+        # Only signal PIDs still running our stack, so a reused PID cannot
+        # take the fall for a dead process.
+        case "${cmd}" in
+            *out/linger* | *static-host.mjs*)
+                victims+=("${name} ${pid}")
+                ;;
+            *)
+                log "stack: pid ${pid} no longer runs ${name}; skipping"
+                ;;
+        esac
+    done < "${pid_file}"
+    if [ ${#victims[@]} -eq 0 ]; then
+        rm -f "${pid_file}"
+        log "stack stopped"
+        return 0
+    fi
+    for entry in "${victims[@]}"; do
+        kill "${entry##* }" 2>/dev/null || true
+    done
+    for ((i = 0; i < 50; i += 1)); do
+        pending=0
+        for entry in "${victims[@]}"; do
+            if kill -0 "${entry##* }" 2>/dev/null; then
+                pending=1
+            fi
+        done
+        if [ "${pending}" -eq 0 ]; then
+            break
+        fi
+        sleep 0.1
+    done
+    for entry in "${victims[@]}"; do
+        if kill -0 "${entry##* }" 2>/dev/null; then
+            log "stack: ${entry%% *} (${entry##* }) ignored SIGTERM; sending SIGKILL"
+            kill -KILL "${entry##* }" 2>/dev/null || true
+        fi
+    done
+    rm -f "${pid_file}"
+    log "stack stopped"
+}
+
+# stop_local_computer stops the Computer daemon the /install route enrolled
+# for this stack's web origin. The CLI takes the installation's name, so
+# match the web-origin each installation recorded instead of guessing it.
+# Loaded local models and voice sidecars stop with it, as the Desktop does
+# on quit.
+stop_local_computer() {
+    local root cli found=0
+    for root in "${HOME}/.local/share/linger/computers"/*; do
+        [ -d "${root}" ] || continue
+        [ "$(cat "${root}/web-origin" 2>/dev/null)" = "${WEB_PUBLIC_ORIGIN:-}" ] \
+            || continue
+        cli="${HOME}/.local/bin/linger-computer-$(basename "${root}")"
+        if [ -x "${cli}" ]; then
+            log "computer: stopping $(basename "${root}") (with local models)"
+            "${cli}" daemon stop --stop-models
+            found=1
+        fi
+    done
+    if [ "${found}" -eq 0 ]; then
+        log "computer: no local Computer daemon for ${WEB_PUBLIC_ORIGIN:-this stack}"
+        return 0
+    fi
+    log "computer: start it again with ~/.local/bin/linger-computer-local-* daemon start"
+}
+
+# stop_local_database stops the user-space cluster in ~/.local/pgsql when the
+# configured database is on this machine; it is the cluster run starts and
+# stops as part of the stack.
+stop_local_database() {
+    local db_host pgdata="${HOME}/.local/pgsql/data"
+    db_host="$(U="${TEAMHUB_DATABASE_URL:-}" node -p \
+        "new URL(process.env.U).hostname" 2>/dev/null || true)"
+    case "${db_host}" in
+        localhost | 127.0.0.1 | ::1 | "") ;;
+        *)
+            log "database: TEAMHUB_DATABASE_URL is not this machine's; leaving it running"
+            return 0
+            ;;
+    esac
+    if [ ! -d "${pgdata}" ]; then
+        log "database: no local cluster in ${pgdata}; nothing to stop"
+        return 0
+    fi
+    if ! pg_ctl -D "${pgdata}" status >/dev/null 2>&1; then
+        log "database: not running"
+        return 0
+    fi
+    log "database: stopping PostgreSQL"
+    pg_ctl -D "${pgdata}" stop
+}
+
+# ---------------------------------------------------------------------------
+# usage
+# ---------------------------------------------------------------------------
+
+show_usage() {
+    cat <<EOF
+
+Usage: scripts/build.sh <verb>
+
+  preflight   check host prerequisites (Node, pnpm, Go, PostgreSQL 17+pgvector)
+  build       preflight + pnpm install + compile + Computer release + out/linger/
+  run         ensure the local database, then start the out/linger stack
+  stop        stop the stack run started and the local database
+  clean       remove out/
+  help        show this help
+
+Release tree (out/linger/):
+  linger          start the local stack (TeamHub, Node Services, Web)
+  bin/            teamhub, migrate, account
+  services/       Node Services (dist/, prompts/, this checkout's node_modules)
+  web/            static Web bundle
+  config/         VERSION and notes
+
+Examples:
+  ./scripts/build.sh preflight
+  ./scripts/build.sh build
+  ./scripts/build.sh run
+  ./scripts/build.sh stop
+  ./scripts/build.sh clean
+
+See CONTRIBUTING.md for day-to-day development with pnpm dev.
+EOF
+}
+
+# ---------------------------------------------------------------------------
+# entry
+# ---------------------------------------------------------------------------
+
+if [ $# -eq 0 ]; then
+    show_usage
+    exit 1
+fi
+
+case "$1" in
+    help|-h|--help)
+        show_usage
+        exit 0
+        ;;
+    preflight)
+        preflight
+        ;;
+    build)
+        build
+        ;;
+    run)
+        run_stack
+        ;;
+    stop)
+        stop_stack
+        ;;
+    clean)
+        clean
+        ;;
+    *)
+        show_usage
+        exit 1
+        ;;
+esac

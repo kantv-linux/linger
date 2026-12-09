@@ -47,3 +47,6 @@ __pycache__/
 .idea/
 # The Desktop app builds TeamHub for a source checkout here.
 .simplexai-runtime/
+
+# scripts/build.sh release tree
+out/

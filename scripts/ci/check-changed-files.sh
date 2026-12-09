@@ -80,17 +80,40 @@ fi
 
 # The repository is English-only. Only CJK ideographs are rejected, so tests
 # may still use kana, Hangul, and full-width punctuation as unspaced scripts.
-# git grep exits 1 when nothing matches; any other non-zero status is an error
-# (for example a git without PCRE), which must fail the check rather than pass
-# it. --untracked lets the local run see files not yet added.
+# The scan runs on Node rather than `git grep -P`, which needs a git built with
+# PCRE; it skips binary files as `git grep -I` does. It exits 2 on a match, 0
+# when clean, and any other status means the scan could not run and must fail
+# the check rather than pass it.
 if ((${#english_only_files[@]} > 0)); then
   cjk_status=0
-  LC_ALL=C git grep --untracked -nIP '(*UTF)[\x{3400}-\x{4DBF}\x{4E00}-\x{9FFF}\x{F900}-\x{FAFF}]' -- "${english_only_files[@]}" || cjk_status=$?
-  if ((cjk_status == 0)); then
+  node -e '
+const { readFileSync } = require("node:fs");
+const ranges = [[0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xf900, 0xfaff]];
+let found = false;
+for (const file of process.argv.slice(1)) {
+  const bytes = readFileSync(file);
+  if (bytes.subarray(0, 8000).includes(0)) continue;
+  const lines = bytes.toString("utf8").split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    for (let j = 0; j < line.length; ) {
+      const point = line.codePointAt(j);
+      if (ranges.some(([lo, hi]) => point >= lo && point <= hi)) {
+        process.stdout.write(`${file}:${i + 1}:${line}\n`);
+        found = true;
+        break;
+      }
+      j += point > 0xffff ? 2 : 1;
+    }
+  }
+}
+process.exit(found ? 2 : 0);
+' -- "${english_only_files[@]}" || cjk_status=$?
+  if ((cjk_status == 2)); then
     echo "Changed files contain Chinese characters; the repository is English-only (see AGENTS.md)." >&2
     exit 1
-  elif ((cjk_status != 1)); then
-    echo "The English-only check could not run (git grep exited $cjk_status)." >&2
+  elif ((cjk_status != 0)); then
+    echo "The English-only check could not run (the CJK scan exited $cjk_status)." >&2
     exit 1
   fi
 fi
