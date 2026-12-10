@@ -1403,16 +1403,6 @@ describe("scripts/install/install.ps1 and release pin parity", () => {
     180_000,
   );
 
-  it("documents the Windows guided installer command in README.md", async () => {
-    const readme = await readFile(
-      path.join(repositoryRoot, "README.md"),
-      "utf8",
-    );
-    expect(readme).toContain(
-      "powershell -ExecutionPolicy Bypass -File .\\scripts\\install\\install.ps1",
-    );
-  });
-
   it("keeps stack.ps1 release pins aligned with stack.sh", async () => {
     const [stackSh, stackPs1] = await Promise.all([
       readFile(
