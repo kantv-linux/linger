@@ -200,6 +200,8 @@ This repository is licensed under the [Linger Open Source License](LICENSE),
 based on Apache 2.0 with additional conditions. [NOTICE](NOTICE) lists
 third-party code and the logos and images that this license does not cover.
 
+<hr>
+
 ## Linger for Kan-Linux
 
 Linger for Kan-Linux: The native agent subsystem of Kan-Linux, powered by Linger and local AI community.
@@ -236,6 +238,22 @@ No conventional package manager required. Local inference, reproducible builds, 
 
 ./scripts/build.sh clean
 
+
+#### How to manage branch manually and carefully
+
+ git remote add kan-agent git@github.com:kantv-linux/kan-agent.git
+
+ git remote add linger git@github.com:kantv-linux/linger.git
+
+ git remote add upstream git@github.com:simplexai-labs/linger
+
+ git push kan-agent linger-for-kanlinux
+
+ git pull kan-agent linger-for-kanlinux
+
+
+
+ 
 
 #### Notification
 
