@@ -40,6 +40,9 @@ RUNTIME_DIR="${PROJECT_ROOT}/.linger-runtime/build"
 LOG_DIR="${RUNTIME_DIR}/logs"
 VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -1)"
 VERSION="${VERSION:-0.0.0}"
+# Hand-maintained and deliberately decoupled from the upstream tree; it names
+# our release tarball (Linger-<version>-for-kanlinux.tar.gz) and nothing else.
+LINGER_FOR_KANLINUX_VERSION="0.2.3"
 
 # Host toolchain pins (see CONTRIBUTING.md / .node-version / apps/*/go.mod).
 NODE_MIN="26.5.0"
@@ -582,7 +585,7 @@ kan-linux install layout: copy this tree to /opt/linger and link
 EOF
     write_relocatable_launcher "${pkg_tree}/linger"
 
-    local tarball="${OUT_DIR}/linger-${VERSION}-linux-x64.tar.gz"
+    local tarball="${OUT_DIR}/Linger-${LINGER_FOR_KANLINUX_VERSION}-for-kanlinux.tar.gz"
     log "package: tarball ${tarball}"
     tar -czf "${tarball}" -C "${pkg_parent}" "${pkg_name}"
 
