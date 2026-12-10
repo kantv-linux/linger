@@ -230,15 +230,19 @@ No conventional package manager required. Local inference, reproducible builds, 
 
 #### Build from source
 
+在v0.3.6发布后,可以在kan-linux v0.3.6中本地编译,运行,测试,改进.
+
 ```
-./scripts/build.sh build
+./scripts/build.sh build  (构建)
 
-./scripts/build.sh run
+./scripts/build.sh run (启动linger-for-kanlinux, 启动后通过浏览器访问http://127.0.0.1:3000)
 
-./scripts/build.sh stop
+./scripts/build.sh stop (停止linger-for-kanlinux)
 
-./scripts/build.sh clean
-```
+./scripts/build.sh clean    (清理构建产物)
+
+./scripts/build.sh package  (生成发行包)
+``` 
 
 #### Branches
 
