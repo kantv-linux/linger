@@ -242,19 +242,32 @@ No conventional package manager required. Local inference, reproducible builds, 
 
 #### How to carefully manage branches manually: One Local Repo with Two Remote GitHub Repositories
 
+must run below commands before `git push` to ensure private code is not pushed to the public repository.
+
+```
+git branch -v
+
+git remote -v
+```
+
 ```
  git remote add kan-agent git@github.com:kantv-linux/kan-agent.git
 
  git remote add linger git@github.com:kantv-linux/linger.git
 
  git remote add upstream git@github.com:simplexai-labs/linger
+ 
+ git branch -v
 
+ git remote -v
  git push kan-agent linger-for-kanlinux
 
  git pull kan-agent linger-for-kanlinux
 
 
 git checkout main
+
+git branch -v
 
 git remote -v
 
