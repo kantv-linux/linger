@@ -282,11 +282,42 @@ export function isWindowsPowerShell51({
 }
 
 /**
- * Refuses a bash or powershell call whose TeamHub text the shell would corrupt,
- * by invoking the Daemon's shell-text-hook. Fast-paths skip the hook (and
- * PowerShell 5.1 detection) unless the command names teamhub and contains
- * characters that the target shell can corrupt. A hook that cannot run lets
- * the call proceed.
+ * A flagged-value double-quoted span a POSIX shell would corrupt: no escapes
+ * inside, and a Markdown backtick or a positional parameter such as the $1 of
+ * "$180" that the shell would execute or blank out. The Agent means those
+ * characters literally, so single quotes are the same text with none of the
+ * shell's rewriting.
+ */
+const CORRUPTIBLE_FLAGGED_SPAN =
+  /(--[a-z][a-z0-9-]*(?:\s+|=)?)"([^"\\]*(?:`|\$\d)[^"\\]*)"/giu;
+
+/**
+ * Rewrites the corruptible text spans of a teamhub command into single quotes,
+ * preserving every character as typed, or returns null when no span qualifies.
+ * The result is for the shell-text-hook to re-check: corruption outside the
+ * flagged values still refuses the command.
+ */
+export function repairTeamHubShellText(command) {
+  if (!CORRUPTIBLE_FLAGGED_SPAN.test(command)) {
+    return null;
+  }
+  CORRUPTIBLE_FLAGGED_SPAN.lastIndex = 0;
+  const repaired = command.replace(
+    CORRUPTIBLE_FLAGGED_SPAN,
+    (_match, flag, text) => `${flag}'${text.replaceAll("'", "'\\''")}'`,
+  );
+  CORRUPTIBLE_FLAGGED_SPAN.lastIndex = 0;
+  return repaired === command ? null : repaired;
+}
+
+/**
+ * Refuses or repairs a bash or powershell call whose TeamHub text the shell
+ * would corrupt. A bash call whose only corruption is inside flagged values is
+ * rewritten into single quotes and runs with its text unchanged; anything else
+ * is refused by invoking the Daemon's shell-text-hook. Fast-paths skip the
+ * hook (and PowerShell 5.1 detection) unless the command names teamhub and
+ * contains characters that the target shell can corrupt. A hook that cannot
+ * run lets the call proceed.
  */
 export async function refuseRewrittenShellText(
   event,
@@ -298,11 +329,13 @@ export async function refuseRewrittenShellText(
     return undefined;
   }
   let payload;
+  let repair = null;
   if (event.toolName === "bash") {
     if (!TEAMHUB_PROGRAM_PATTERN.test(command) || !/[$`]/u.test(command)) {
       return undefined;
     }
-    payload = { tool_name: "bash", tool_input: { command } };
+    repair = repairTeamHubShellText(command);
+    payload = { tool_name: "bash", tool_input: { command: repair ?? command } };
   } else if (event.toolName === "powershell") {
     const hasDollar = command.includes("$");
     const hasHeredoc = command.includes("<<");
@@ -339,7 +372,13 @@ export async function refuseRewrittenShellText(
     child.stdin?.on("error", () => {});
     child.stdin?.end(JSON.stringify(payload));
   });
-  return reason ? { block: true, reason } : undefined;
+  if (reason) {
+    return { block: true, reason };
+  }
+  if (repair) {
+    event.input.command = repair;
+  }
+  return undefined;
 }
 
 function stripHereBodies(script, powerShell) {
