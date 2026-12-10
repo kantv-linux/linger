@@ -43,6 +43,7 @@ func TestWarmupPiPrefix(t *testing.T) {
 		mcpConfig json.RawMessage
 		wantTools string
 		wantMCP   bool
+		kanAgent  string
 	}{
 		{
 			name:      "without_mcp",
@@ -56,6 +57,12 @@ func TestWarmupPiPrefix(t *testing.T) {
 			wantTools: baseTools + ",tool_search,mcp__*",
 			wantMCP:   true,
 		},
+		{
+			name:      "with_kan_agent",
+			mcpConfig: nil,
+			wantTools: baseTools,
+			kanAgent:  filepath.Join(temp, "extensions", "kan-agent", "index.ts"),
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			workDir := filepath.Join(temp, "work-"+tc.name)
@@ -65,8 +72,9 @@ func TestWarmupPiPrefix(t *testing.T) {
 			argvPath := filepath.Join(temp, "argv-"+tc.name+".txt")
 			recordPath := filepath.Join(temp, "record-"+tc.name+".json")
 			profile := Profile{
-				Program:             program,
-				ManagedMCPExtension: extPath,
+				Program:                  program,
+				ManagedMCPExtension:      extPath,
+				ManagedKanAgentExtension: tc.kanAgent,
 				Env: map[string]string{
 					piFakeEnv:       "prefix-warmup",
 					piFakeArgvEnv:   argvPath,
@@ -96,9 +104,18 @@ func TestWarmupPiPrefix(t *testing.T) {
 			if sysIdx < 0 || sysIdx+1 >= len(argv) || argv[sysIdx+1] != instructionsPath {
 				t.Fatalf("system-prompt argv = %q, want %q", argv, instructionsPath)
 			}
-			extIdx := slices.Index(argv, "--extension")
-			if extIdx < 0 || extIdx+1 >= len(argv) || argv[extIdx+1] != extPath {
-				t.Fatalf("extension argv = %q, want %q", argv, extPath)
+			wantExtensions := []string{extPath}
+			if tc.kanAgent != "" {
+				wantExtensions = append(wantExtensions, tc.kanAgent)
+			}
+			var gotExtensions []string
+			for i, arg := range argv {
+				if arg == "--extension" && i+1 < len(argv) {
+					gotExtensions = append(gotExtensions, argv[i+1])
+				}
+			}
+			if !slices.Equal(gotExtensions, wantExtensions) {
+				t.Fatalf("extension argv = %q, want %q", gotExtensions, wantExtensions)
 			}
 
 			rawRecord, err := os.ReadFile(recordPath)

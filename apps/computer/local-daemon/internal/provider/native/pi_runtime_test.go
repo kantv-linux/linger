@@ -905,6 +905,31 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 			t.Fatalf("linux NODE_PATH = %q, want %q", nodePath, wantNodePath)
 		}
 	})
+
+	t.Run("linux with the kan-agent extension", func(t *testing.T) {
+		kanAgent := filepath.Join(filepath.Dir(extension), "kan-agent", "index.ts")
+		argv := filepath.Join(t.TempDir(), "argv")
+		h := piNewHarness(t, "finish", map[string]string{piFakeArgvEnv: argv})
+		rt := &piRuntime{
+			profile: Profile{
+				Program:                  h.runtime.(*piRuntime).profile.Program,
+				Env:                      h.env,
+				ManagedMCPExtension:      extension,
+				ManagedKanAgentExtension: kanAgent,
+			},
+			goosOverride: "linux",
+		}
+		h.runtime = rt
+
+		if _, outcome := piCollect(t, h.start(t.Context(), "go", RunSpec{Model: piDefaultModel})); outcome.Status != statusCompleted {
+			t.Fatalf("outcome = %+v", outcome)
+		}
+		data, _ := os.ReadFile(argv)
+		want := "--extension\n" + extension + "\n--extension\n" + kanAgent + "\n--tools\n" + piBaseTools + "," + piKanAgentTools
+		if !strings.HasSuffix(string(data), want) {
+			t.Fatalf("kan-agent argv = %q, want suffix %q", data, want)
+		}
+	})
 }
 
 type piCapturingRequester struct {
