@@ -284,7 +284,10 @@ func TestEnsureGatewayRewritesStaleModelsJSONMissingCompat(t *testing.T) {
 		"environment":   map[string]string{"PI_CODING_AGENT_DIR": piDir},
 	})
 	// Simulate an existing pre-fix models.json entry lacking compat.
-	staleEntry := buildByokProviderEntry(creds, "https://dashscope.aliyuncs.com/compatible-mode/v1", "openai-completions")
+	staleEntry, entryErr := buildByokProviderEntry(creds, "https://dashscope.aliyuncs.com/compatible-mode/v1", "openai-completions")
+	if entryErr != nil {
+		t.Fatal(entryErr)
+	}
 	staleEntry.Models[0].Compat = nil
 	if err := writePrivateJSON(filepath.Join(piDir, "models.json"), piModelsFile{
 		Providers: map[string]piProviderEntry{byokPiProviderID: staleEntry},
@@ -372,6 +375,37 @@ func TestPiMaxTokensDefaultAndTinyContextClamp(t *testing.T) {
 		}
 		if tc.contextWindow >= 2 && got > tc.contextWindow/2 {
 			t.Fatalf("piMaxTokens(%d) = %d exceeds half of contextWindow", tc.contextWindow, got)
+		}
+	}
+}
+
+func TestResolveAgentContextWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		specified uint64
+		fallback  uint64
+		want      uint64
+		wantErr   bool
+	}{
+		{name: "unspecified uses fallback", specified: 0, fallback: defaultLocalContext, want: defaultLocalContext},
+		{name: "unspecified uses byok fallback", specified: 0, fallback: defaultByokContextWindow, want: defaultByokContextWindow},
+		{name: "large enough passes through", specified: 32768, fallback: defaultLocalContext, want: 32768},
+		{name: "floor accepted", specified: minAgentContextWindow, fallback: defaultLocalContext, want: minAgentContextWindow},
+		{name: "just below floor rejected", specified: minAgentContextWindow - 1, fallback: defaultLocalContext, wantErr: true},
+		{name: "tiny window rejected", specified: 8192, fallback: defaultByokContextWindow, wantErr: true},
+	} {
+		got, err := resolveAgentContextWindow(tc.specified, tc.fallback)
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("%s: resolveAgentContextWindow(%d) = %d, want error", tc.name, tc.specified, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: resolveAgentContextWindow(%d) unexpected error: %v", tc.name, tc.specified, err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s: resolveAgentContextWindow(%d) = %d, want %d", tc.name, tc.specified, got, tc.want)
 		}
 	}
 }
