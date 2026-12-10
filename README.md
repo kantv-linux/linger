@@ -262,10 +262,10 @@ No conventional package manager required. Local inference, reproducible builds, 
 | remote 名字 | 目标仓库 | 归属 | 定位 | 常规交互 |
 |---|---|---|---|---|
 | `upstream` | simplexai-labs公开仓库 | simplexai-lab | 原始上游，唯一的源码源头 | 只 `fetch` / 偶尔 `pull`，**不 push** |
-| `linger` | Kan-Linux公开仓库 | kan-linux | 上游镜像跟踪仓，保存干净的上游主线 | 本地 `main` 同步完成后 `git push linger main`；一般不在这个仓库开发,这个仓库只用来提交上游PR |
+| `linger` | Kan-Linux公开仓库 | kan-linux | 上游镜像跟踪仓，保存干净的上游主线 | 本地 `main` 同步完成后 `git push linger main`；一般不在这个仓库开发，这个仓库只用来提交上游PR |
 | `kan-agent` | Kan-Linux私有仓库 | kan-linux | 内部开发仓：`linger-for-kanlinux`、`kan-agent` 私有定制分支放 | 内部分支的 `push`、`pull` 都走 `kan-agent`仓库 |
 
-###### 核心原则再重申
+###### 核心原则
 
 1. `main` 分支 = 干净上游基线。只跟着 `upstream` 更新，只推 `linger`仓库；不存放私有定制补丁、私有功能。
 2. `linger-for-kanlinux`等内部分支：基线可以基于 `main`，所有私有改动放这里，只和 `kan-agent`仓库交互。
