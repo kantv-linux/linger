@@ -7,7 +7,8 @@
 #   ./scripts/build.sh build       install deps, compile, build the Computer
 #                                  release, assemble out/linger/
 #   ./scripts/build.sh package     build the relocatable release tree
-#                                  out/package/linger and its tarball
+#                                  out/package/Linger-<version>-for-kanlinux
+#                                  and its tarball
 #   ./scripts/build.sh run         ensure the local database, start the stack
 #   ./scripts/build.sh stop        stop the stack and the local database
 #   ./scripts/build.sh clean       remove out/
@@ -530,7 +531,7 @@ NODE
 
 package_release() {
     local pkg_parent="${OUT_DIR}/package"
-    local pkg_name="linger"
+    local pkg_name="Linger-${LINGER_FOR_KANLINUX_VERSION}-for-kanlinux"
     local pkg_tree="${pkg_parent}/${pkg_name}"
     local computer_release="${PROJECT_ROOT}/.linger-runtime/computer-release"
 
@@ -585,7 +586,7 @@ kan-linux install layout: copy this tree to /opt/linger and link
 EOF
     write_relocatable_launcher "${pkg_tree}/linger"
 
-    local tarball="${OUT_DIR}/Linger-${LINGER_FOR_KANLINUX_VERSION}-for-kanlinux.tar.gz"
+    local tarball="${OUT_DIR}/${pkg_name}.tar.gz"
     log "package: tarball ${tarball}"
     tar -czf "${tarball}" -C "${pkg_parent}" "${pkg_name}"
 
@@ -811,7 +812,8 @@ Usage: scripts/build.sh <verb>
 
   preflight   check host prerequisites (Node, pnpm, Go, PostgreSQL 17+pgvector)
   build       preflight + pnpm install + compile + Computer release + out/linger/
-  package     build the relocatable release tree out/package/linger and its tarball
+  package     build the relocatable release tree
+              out/package/Linger-<version>-for-kanlinux and its tarball
   run         ensure the local database, then start the out/linger stack
   stop        stop the stack run started and the local database
   clean       remove out/
@@ -824,7 +826,7 @@ Development tree (out/linger/):
   web/            static Web bundle
   config/         VERSION and notes
 
-Release tree (out/package/linger, built by package):
+Release tree (out/package/Linger-<version>-for-kanlinux, built by package):
   linger          relocatable launcher (system Node, voice-free roles)
   bin/            stripped teamhub, migrate, account
   services/       Node Services bundles + production externals (no voice)
