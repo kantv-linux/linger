@@ -269,7 +269,7 @@ No conventional package manager required. Local inference, reproducible builds, 
 
 1. `main` 分支 = 干净上游基线。只跟着 `upstream` 更新，只推 `linger`仓库；不存放私有定制补丁、私有功能。
 2. `linger-for-kanlinux`等内部分支：基线可以基于 `main`，所有私有改动放这里，只和 `kan-agent`仓库交互。
-3. `kan-agent`分支为Kan-Agent的原始分支,切换到linger-for-kanlinux后作为备份分支
+3. `kan-agent`分支为Kan-Agent的原始分支，切换到linger-for-kanlinux后作为备份分支
 4. 数据流单向优先：
 `upstream` → 本地 `main` → `linger`
 `main` → `linger-for-kanlinux` → `kan-agent`
@@ -285,7 +285,7 @@ No conventional package manager required. Local inference, reproducible builds, 
 单本地仓库多 remote 的好处: 一套本地仓库/工作区统一承接上游同步、公开镜像、内部定制三条线，不用来回切多个本地目录/本地仓库。这个架构虽然 remote 多，但是只要角色固定、数据流方向守住，长期维护是稳定可控的。
 
 
-我们将在Kan-Linux v0.3.6/Kan-Linux v0.3.7中内置linger-for-kanlinux,取决于开发进度. 内部仓库名依然为kan-agent,但内置到镜像中的发布包参考linger官方发布包,保持linger品牌&logo&license等不变.
+我们将在Kan-Linux v0.3.6/Kan-Linux v0.3.7中内置linger-for-kanlinux,取决于开发进度. 内部仓库名依然为kan-agent，但内置到镜像中的发布包参考linger官方发布包，保持linger品牌&logo&license等不变.
 
 ###### 操作参考
 ```
@@ -322,6 +322,30 @@ git merge upstream/main
 
 git push linger main
 
+```
+
+拉取上游私有仓库kan-agent的其它分支到本地仓库/工作区
+
+```
+[zhouwg@kan-linux linger]$ git fetch kan-agent
+remote: Enumerating objects: 113483, done.
+remote: Counting objects: 100% (48/48), done.
+remote: Compressing objects: 100% (39/39), done.
+remote: Total 113483 (delta 24), reused 11 (delta 8), pack-reused 113435 (from 4)
+Receiving objects: 100% (113483/113483), 111.64 MiB | 46.00 KiB/s, done.
+Resolving deltas: 100% (80281/80281), done.
+From github.com:kantv-linux/kan-agent
+ * [new branch]          contributors -> kan-agent/contributors
+ * [new branch]          initial      -> kan-agent/initial
+ * [new branch]          kan-agent    -> kan-agent/kan-agent
+ * [new tag]             v0.0.4       -> v0.0.4
+ * [new tag]             v0.0.5       -> v0.0.5
+[zhouwg@kan-linux linger]$ git checkout -b kan-agent kan-agent/kan-agent
+branch 'kan-agent' set up to track 'kan-agent/kan-agent'.
+Switched to a new branch 'kan-agent'
+[zhouwg@kan-linux linger]$ git checkout -b initial kan-agent/initial
+branch 'initial' set up to track 'kan-agent/initial'.
+Switched to a new branch 'initial'
 
 ```
 
