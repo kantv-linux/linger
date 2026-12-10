@@ -240,7 +240,7 @@ No conventional package manager required. Local inference, reproducible builds, 
 ./scripts/build.sh clean
 ```
 
-#### How to manage branch manually and carefully
+#### How to carefully manage branches manually: One Local Repo with Two Remote GitHub Repositories
 
 ```
  git remote add kan-agent git@github.com:kantv-linux/kan-agent.git
