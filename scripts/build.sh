@@ -487,20 +487,45 @@ LAUNCHER
     chmod +x "${target}"
 }
 
-# kan-linux serves this OS only. The pinned Node runtime inside the deps part
-# exists to install the Computer daemon on other machines; the local stack runs
-# on system Node instead, so the package drops it and rewrites the
-# content-addressed part and its release.json entry.
-strip_pinned_node_runtime() {
+# kan-linux serves this OS only. The deps part's pinned Node runtime exists to
+# install the Computer daemon on machines that ship no Node; this OS already
+# provides one, so the package swaps it for a launcher that runs the system
+# binary and rewrites the content-addressed part and its release.json entry.
+# Every consumer resolves Node through runtime/bin/node, so keeping a
+# regular executable there leaves the bundle layout and its integrity checks
+# untouched.
+replace_bundled_node_runtime() {
     local release_dir="$1"
     local files_dir="${release_dir}/files"
     local deps work middle hash size name
     deps="$(find "${files_dir}" -maxdepth 1 -name 'deps-*.tar.gz' | head -1)"
     [ -n "${deps}" ] || return 0
-    log "package: dropping the pinned Node runtime from $(basename "${deps}")"
+    log "package: replacing the bundled Node runtime in $(basename "${deps}")"
     work="$(mktemp -d)"
     tar -xzf "${deps}" -C "${work}"
     rm -rf "${work}/runtime"
+    mkdir -p "${work}/runtime/bin"
+    cat > "${work}/runtime/bin/node" <<'NODE_LAUNCHER'
+#!/bin/sh
+# This package bundles no Node.js runtime; run the operating system's node.
+# Set LINGER_NODE to point at a specific binary.
+if [ -n "${LINGER_NODE:-}" ]; then
+  exec "$LINGER_NODE" "$@"
+fi
+if [ -x /opt/node/bin/node ]; then
+  exec /opt/node/bin/node "$@"
+fi
+if command -v node >/dev/null 2>&1; then
+  exec node "$@"
+fi
+echo 'Linger needs Node.js on PATH, or LINGER_NODE set to a node binary. This package bundles none.' >&2
+exit 127
+NODE_LAUNCHER
+    chmod 755 "${work}/runtime/bin/node"
+    printf '%s\n' \
+        'This package bundles no Node.js runtime; runtime/bin/node runs the operating system node.' \
+        'Node.js is distributed separately by its upstream under the MIT license.' \
+        > "${work}/runtime/LICENSE"
     rm -f "${deps}"
     local repack="${work}.tar.gz"
     tar -czf "${repack}" -C "${work}" .
@@ -562,7 +587,7 @@ package_release() {
 
     log "package: Computer release"
     cp -a "${computer_release}" "${pkg_tree}/computer-release"
-    strip_pinned_node_runtime "${pkg_tree}/computer-release"
+    replace_bundled_node_runtime "${pkg_tree}/computer-release"
 
     printf '%s\n' "${VERSION}" > "${pkg_tree}/config/VERSION"
     cat > "${pkg_tree}/config/README.txt" <<EOF
