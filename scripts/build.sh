@@ -148,9 +148,9 @@ build_go_binaries() {
     mkdir -p "${RELEASE_PATH}/bin"
     (
         cd "${PROJECT_ROOT}/apps/teamhub"
-        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/teamhub" ./cmd/teamhub
-        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/migrate" ./cmd/migrate
-        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/account" ./cmd/account
+        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${RELEASE_PATH}/bin/teamhub" ./cmd/teamhub
+        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${RELEASE_PATH}/bin/migrate" ./cmd/migrate
+        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${RELEASE_PATH}/bin/account" ./cmd/account
     )
     log "build: Go binaries → ${RELEASE_PATH}/bin"
 }
@@ -244,6 +244,9 @@ export NODE_ENV="${NODE_ENV:-production}"
 # Serve the assembled web/ bundle; static-host.mjs stays in the checkout so its
 # workspace imports (sirv, negotiator) resolve.
 export LINGER_WEB_ROOT="${LINGER_WEB_ROOT:-${TREE_DIR}/web}"
+# Voice stays out of this release (no livekit/ffmpeg payload); an explicit
+# NODE_SERVICES_ROLES re-enables it once the voice runtime ships again.
+export NODE_SERVICES_ROLES="${NODE_SERVICES_ROLES:-memory,llm-wiki,agent,document}"
 
 # Environment: local defaults first, then the ignored root .env if present.
 load_env() {
