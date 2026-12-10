@@ -79,6 +79,10 @@ type Profile struct {
 	ContextKey          string
 	AgentID             string
 	ManagedMCPExtension string
+	// ManagedKanAgentExtension holds the kan-agent Pi extension shipped with
+	// the Computer tools; empty loads no OS-orchestration tools. Pi runs with
+	// --no-extensions, so only extensions named at spawn exist in a Run.
+	ManagedKanAgentExtension string
 	// WindowsGitBashPath holds the resolved non-WSL Git Bash executable on
 	// Windows when available. Non-empty enables dual bash+powershell tools on
 	// Windows Pi and passes shellPath explicitly to the managed Pi extension;

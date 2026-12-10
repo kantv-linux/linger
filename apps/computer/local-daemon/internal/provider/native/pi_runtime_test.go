@@ -778,7 +778,7 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 			t.Fatalf("outcome = %+v", outcome)
 		}
 		data, _ := os.ReadFile(argv)
-		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piWindowsBaseTools) {
+		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piWindowsBaseTools+","+piKanAgentTools) {
 			t.Fatalf("windows argv = %q", data)
 		}
 		if nodePath, _ := os.ReadFile(argv + ".node_path"); string(nodePath) != wantNodePath {
@@ -817,7 +817,7 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if diffs := preShape.differs(startShape, false); len(diffs) != 0 || !slices.Equal(prestartArgs, startArgs) || !slices.Contains(prestartArgs, piWindowsBaseTools+",tool_search,mcp__*") {
+		if diffs := preShape.differs(startShape, false); len(diffs) != 0 || !slices.Equal(prestartArgs, startArgs) || !slices.Contains(prestartArgs, piWindowsBaseTools+","+piKanAgentTools+",tool_search,mcp__*") {
 			t.Fatalf("prestart vs start diffs=%v args=%q vs %q", diffs, prestartArgs, startArgs)
 		}
 	})
@@ -835,7 +835,7 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 			t.Fatalf("outcome = %+v", outcome)
 		}
 		data, _ := os.ReadFile(argv)
-		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piWindowsPowerShellBaseTools) {
+		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piWindowsPowerShellBaseTools+","+piKanAgentTools) {
 			t.Fatalf("bash-less windows argv = %q", data)
 		}
 		if bashPath, _ := os.ReadFile(argv + ".git_bash_path"); len(bashPath) != 0 {
@@ -856,7 +856,7 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 			t.Fatalf("outcome = %+v", outcome)
 		}
 		data, _ := os.ReadFile(argv)
-		if strings.Contains(string(data), "--extension") || !strings.HasSuffix(string(data), "--tools\n"+piWindowsPowerShellBaseTools) {
+		if strings.Contains(string(data), "--extension") || !strings.HasSuffix(string(data), "--tools\n"+piWindowsPowerShellBaseTools+","+piKanAgentTools) {
 			t.Fatalf("windows without extension argv = %q", data)
 		}
 		if nodePath, _ := os.ReadFile(argv + ".node_path"); len(nodePath) != 0 {
@@ -877,7 +877,7 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 			t.Fatalf("outcome = %+v", outcome)
 		}
 		data, _ := os.ReadFile(argv)
-		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piBaseTools) {
+		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piBaseTools+","+piKanAgentTools) {
 			t.Fatalf("linux default argv = %q", data)
 		}
 		if nodePath, _ := os.ReadFile(argv + ".node_path"); string(nodePath) != wantNodePath {
@@ -895,7 +895,7 @@ func TestPiPlatformLaunchArgumentsAndEnvironment(t *testing.T) {
 			t.Fatalf("outcome = %+v", outcome)
 		}
 		data, _ = os.ReadFile(argv)
-		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piBaseTools) {
+		if !strings.HasSuffix(string(data), "--extension\n"+extension+"\n--tools\n"+piBaseTools+","+piKanAgentTools) {
 			t.Fatalf("linux shell-text argv = %q", data)
 		}
 		if hook, _ := os.ReadFile(argv + ".shell_text_hook"); string(hook) != "/opt/linger/linger-computer-daemon" {

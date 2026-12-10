@@ -50,20 +50,21 @@ type staticPrefixBundle struct {
 // PrefixWarmupRunner fetches deployment-level static system-prompt prefixes
 // from Agent Service and pre-fills them into loaded PolyStrata models via Pi.
 type PrefixWarmupRunner struct {
-	ContentURL           func() string
-	PiInstallation       func() (lingercontext.ProviderInstallation, bool)
-	ManagedMCPExtension  string
-	ServiceCommand       []string
-	ToolGuide            string
-	HostEnvironmentGuide string
-	TeamHubCLI           bool
-	WindowsGitBashPath   string
-	WindowsGitBashReport func() *bool
-	TempBase             string
-	HTTPClient           *http.Client
-	Timeout              time.Duration
-	WarmupMCPServers     func(ctx context.Context) (json.RawMessage, func(), error)
-	RunWarmup            func(ctx context.Context, profile native.Profile, dir, instructionsFile, model string, pin native.StrataPinSpec, mcpConfig json.RawMessage) error
+	ContentURL               func() string
+	PiInstallation           func() (lingercontext.ProviderInstallation, bool)
+	ManagedMCPExtension      string
+	ManagedKanAgentExtension string
+	ServiceCommand           []string
+	ToolGuide                string
+	HostEnvironmentGuide     string
+	TeamHubCLI               bool
+	WindowsGitBashPath       string
+	WindowsGitBashReport     func() *bool
+	TempBase                 string
+	HTTPClient               *http.Client
+	Timeout                  time.Duration
+	WarmupMCPServers         func(ctx context.Context) (json.RawMessage, func(), error)
+	RunWarmup                func(ctx context.Context, profile native.Profile, dir, instructionsFile, model string, pin native.StrataPinSpec, mcpConfig json.RawMessage) error
 }
 
 // Warmup fetches the deployment's static prefix bundle and runs one-shot
@@ -155,11 +156,12 @@ func (r *PrefixWarmupRunner) Warmup(ctx context.Context, target localmodels.Pref
 	}
 
 	profile := native.Profile{
-		Program:             install.ExecutablePath,
-		Env:                 install.Environment,
-		Logger:              slog.Default(),
-		ManagedMCPExtension: r.ManagedMCPExtension,
-		WindowsGitBashPath:  activeGitBashPath,
+		Program:                  install.ExecutablePath,
+		Env:                      install.Environment,
+		Logger:                   slog.Default(),
+		ManagedMCPExtension:      r.ManagedMCPExtension,
+		ManagedKanAgentExtension: r.ManagedKanAgentExtension,
+		WindowsGitBashPath:       activeGitBashPath,
 	}
 	run := r.RunWarmup
 	if run == nil {
