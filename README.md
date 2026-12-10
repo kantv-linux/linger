@@ -289,32 +289,32 @@ No conventional package manager required. Local inference, reproducible builds, 
 
 ###### 操作参考
 
-本地仓库配置
+1. 本地仓库配置 (团队成员都需要做)
 ```
- git remote add kan-agent git@github.com:kantv-linux/kan-agent.git
+ git remote add kan-agent git@github.com:kan-linux/kan-agent.git
 
- git remote add linger git@github.com:kantv-linux/linger.git
+ git remote add linger git@github.com:kan-linux/linger.git
 
  git remote add upstream git@github.com:simplexai-labs/linger
 
 ```
 
-从本地仓库/工作区初始化本私有仓库(只需要做一次,已经完成)
+2. 从本地仓库/工作区初始化本私有仓库(只需要做一次,已经完成)
 
 ```
  git branch -v
-
  git remote -v
  git push kan-agent linger-for-kanlinux
 ```
 
-同步kan-linux私有仓库kan-agent的默认分支与本地仓库/工作区的默认分支
+
+3. 同步kan-linux私有仓库kan-agent的默认分支与本地仓库/工作区的默认分支
 
 ```
  git pull kan-agent linger-for-kanlinux
 ```
 
-从本地仓库/工作区 同步 simplexai-labs公开仓库linger的默认分支
+4. 从本地仓库/工作区 同步 simplexai-labs公开仓库linger的默认分支
 
 ```
 git checkout main
@@ -340,7 +340,7 @@ git push linger main (推送到kan-linux公开仓库linger的main分支)
 
 ```
 
-拉取上游私有仓库kan-agent的其它分支到本地仓库/工作区
+5. 拉取kan-linux私有仓库kan-agent的其它分支到本地仓库/工作区
 
 ```
 [zhouwg@kan-linux kan-agent]$ git fetch kan-agent
@@ -365,7 +365,7 @@ Switched to a new branch 'initial'
 
 ```
 
-推送本地仓库/工作区的开发分支到上游私有仓库kan-agent
+6. 推送本地仓库/工作区的开发分支到kan-linux私有仓库kan-agent
 
 ```
 [zhouwg@kan-linux kan-agent]$ git checkout linger-for-kanlinux
