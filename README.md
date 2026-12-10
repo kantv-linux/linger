@@ -327,28 +327,53 @@ git push linger main
 拉取上游私有仓库kan-agent的其它分支到本地仓库/工作区
 
 ```
-[zhouwg@kan-linux linger]$ git fetch kan-agent
+[zhouwg@kan-linux kan-agent]$ git fetch kan-agent
 remote: Enumerating objects: 113483, done.
 remote: Counting objects: 100% (48/48), done.
 remote: Compressing objects: 100% (39/39), done.
 remote: Total 113483 (delta 24), reused 11 (delta 8), pack-reused 113435 (from 4)
 Receiving objects: 100% (113483/113483), 111.64 MiB | 46.00 KiB/s, done.
 Resolving deltas: 100% (80281/80281), done.
-From github.com:kantv-linux/kan-agent
+From github.com:kan-linux/kan-agent
  * [new branch]          contributors -> kan-agent/contributors
  * [new branch]          initial      -> kan-agent/initial
  * [new branch]          kan-agent    -> kan-agent/kan-agent
  * [new tag]             v0.0.4       -> v0.0.4
  * [new tag]             v0.0.5       -> v0.0.5
-[zhouwg@kan-linux linger]$ git checkout -b kan-agent kan-agent/kan-agent
+[zhouwg@kan-linux kan-agent]$ git checkout -b kan-agent kan-agent/kan-agent
 branch 'kan-agent' set up to track 'kan-agent/kan-agent'.
 Switched to a new branch 'kan-agent'
-[zhouwg@kan-linux linger]$ git checkout -b initial kan-agent/initial
+[zhouwg@kan-linux kan-agent]$ git checkout -b initial kan-agent/initial
 branch 'initial' set up to track 'kan-agent/initial'.
 Switched to a new branch 'initial'
 
 ```
 
+推送本地仓库/工作区的开发分支到上游私有仓库kan-agent
+
+```
+[zhouwg@kan-linux kan-agent]$ git checkout linger-for-kanlinux
+Switched to branch 'linger-for-kanlinux'
+Your branch is up to date with 'kan-agent/linger-for-kanlinux'.
+[zhouwg@kan-linux kan-agent]$ git checkout -b linger-customize
+Switched to a new branch 'linger-customize'
+[zhouwg@kan-linux kan-agent]$ git push kan-agent linger-customize
+Enumerating objects: 44, done.
+Counting objects: 100% (44/44), done.
+Delta compression using up to 4 threads
+Compressing objects: 100% (34/34), done.
+Writing objects: 100% (34/34), 48.34 KiB | 9.67 MiB/s, done.
+Total 34 (delta 21), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (21/21), completed with 10 local objects.
+remote: 
+remote: Create a pull request for 'linger-customize' on GitHub by visiting:
+remote:      https://github.com/kan-linux/kan-agent/pull/new/linger-customize
+remote: 
+To github.com:kan-linux/kan-agent.git
+ * [new branch]          linger-customize -> linger-customize
+[zhouwg@kan-linux kan-agent]$
+
+```
 
 #### Acknowledgements
 - Thanks to [linger](https://github.com/simplexai-labs/linger)
