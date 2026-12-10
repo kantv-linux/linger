@@ -265,6 +265,7 @@ No conventional package manager required. Local inference, reproducible builds, 
 - `upstream` 可以配置 refspec 只跟踪它的主线，避免一次性抓取成千上万无关提交；
 - 公开仓库 linger 开启分支保护，防止意外提交。
 
+单本地仓库多 remote 的好处: 一套本地仓库/工作区统一承接上游同步、公开镜像、内部定制三条线，不用来回切多个本地目录/本地仓库。这个架构虽然 remote 多，但是只要角色固定、数据流方向守住，长期维护是稳定可控的。
 
 ```
  git remote add kan-agent git@github.com:kantv-linux/kan-agent.git
