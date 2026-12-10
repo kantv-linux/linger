@@ -230,7 +230,10 @@ No conventional package manager required. Local inference, reproducible builds, 
 
 #### Build from source
 
-在v0.3.6发布后,可以在kan-linux v0.3.6中本地编译,运行,测试,改进.
+@kantv-linux/kan-agent, 在v0.3.6发布后,可以在kan-linux v0.3.6中本地编译,运行,测试,改进.这是Kan-Linux最核心的功能,区别于市面上所有的发行版.
+
+我们已经得到上游许可,可以随意裁减,定制,在镜像中会保持上游品牌与logo.
+
 
 ```
 ./scripts/build.sh build  (构建)
