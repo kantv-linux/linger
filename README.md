@@ -288,21 +288,35 @@ No conventional package manager required. Local inference, reproducible builds, 
 我们将在Kan-Linux v0.3.6/Kan-Linux v0.3.7中内置linger-for-kanlinux,取决于开发进度. 内部仓库名依然为kan-agent，但内置到镜像中的发布包参考linger官方发布包，保持linger品牌&logo&license等不变.
 
 ###### 操作参考
+
+本地仓库配置
 ```
  git remote add kan-agent git@github.com:kantv-linux/kan-agent.git
 
  git remote add linger git@github.com:kantv-linux/linger.git
 
  git remote add upstream git@github.com:simplexai-labs/linger
- 
+
+```
+
+从本地仓库/工作区初始化本私有仓库(只需要做一次,已经完成)
+
+```
  git branch -v
 
  git remote -v
  git push kan-agent linger-for-kanlinux
+```
 
+同步kan-linux私有仓库kan-agent的默认分支与本地仓库/工作区的默认分支
+
+```
  git pull kan-agent linger-for-kanlinux
+```
 
+从本地仓库/工作区 同步 simplexai-labs公开仓库linger的默认分支
 
+```
 git checkout main
 
 git branch -v
@@ -320,7 +334,9 @@ git merge upstream/main
 # for linear history, use
 # git rebase upstream/main
 
-git push linger main
+git push kan-agent main (推送到kan-linux私有仓库kan-agent的main分支)
+
+git push linger main (推送到kan-linux公开仓库linger的main分支)
 
 ```
 
