@@ -230,6 +230,7 @@ No conventional package manager required. Local inference, reproducible builds, 
 
 #### Build from source
 
+```
 ./scripts/build.sh build
 
 ./scripts/build.sh run
@@ -237,10 +238,11 @@ No conventional package manager required. Local inference, reproducible builds, 
 ./scripts/build.sh stop
 
 ./scripts/build.sh clean
-
+```
 
 #### How to manage branch manually and carefully
 
+```
  git remote add kan-agent git@github.com:kantv-linux/kan-agent.git
 
  git remote add linger git@github.com:kantv-linux/linger.git
@@ -252,6 +254,25 @@ No conventional package manager required. Local inference, reproducible builds, 
  git pull kan-agent linger-for-kanlinux
 
 
+git checkout main
+
+git remote -v
+
+git config remote.upstream.fetch "+refs/heads/main:refs/remotes/upstream/main"
+
+git fetch upstream main
+
+git fetch upstream
+
+git merge upstream/main
+
+# for linear history, use
+# git rebase upstream/main
+
+git push linger main
+
+
+```
 
  
 
@@ -273,11 +294,15 @@ We will provide built-in [linger](https://github.com/simplexai-labs/linger) supp
   https://github.com/kan-linux/kan-agent/tree/linger-for-kanlinux, the default branch
 
 - initial
-  [https://github.com/kan-linux/kan-agent/tree/initial](https://github.com/kan-linux/kan-agent/tree/initial), initial branch
+  [https://github.com/kan-linux/kan-agent/tree/initial](https://github.com/kan-linux/kan-agent/tree/initial), the initial branch
 
 - kan-agent
 
-  https://github.com/kan-linux/kan-agent/tree/kan-agent, the kan-agent branch
+  https://github.com/kan-linux/kan-agent/tree/kan-agent, the original kan-agent branch
+
+- main
+
+  https://github.com/kan-linux/kan-agent/tree/main, track the `main` branch of [upstream linger](https://github.com/simplexai-labs/linger)
 
 
 #### Trademarks
