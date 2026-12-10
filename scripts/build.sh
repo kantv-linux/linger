@@ -702,7 +702,14 @@ run_stack() {
     load_env "${PROJECT_ROOT}/scripts/local-defaults.env"
     load_env "${PROJECT_ROOT}/.env"
     ensure_database
-    exec "${RELEASE_PATH}/linger"
+    # The stack starts as a background job so the Local Computer daemon can
+    # come up against it (its start waits for the gateway to confirm the
+    # connection, which the stack provides); wait keeps the verb in the
+    # foreground. stop_stack still owns teardown.
+    "${RELEASE_PATH}/linger" &
+    local linger_pid=$!
+    start_local_computer
+    wait "${linger_pid}"
 }
 
 # stop_stack stops the stack run started, the local Computer daemon the
@@ -780,6 +787,28 @@ stop_stack_processes() {
 # match the web-origin each installation recorded instead of guessing it.
 # Loaded local models and voice sidecars stop with it, as the Desktop does
 # on quit.
+# start_local_computer starts the local Computer daemon stop_local_computer
+# stops: the one the /install route enrolled for this web origin. Starting an
+# already-running daemon is a no-op, and a missing one is left to the web UI's
+# Connect-your-computer flow.
+start_local_computer() {
+    local root cli found=0
+    for root in "${HOME}/.local/share/linger/computers"/*; do
+        [ -d "${root}" ] || continue
+        [ "$(cat "${root}/web-origin" 2>/dev/null)" = "${WEB_PUBLIC_ORIGIN:-}" ] \
+            || continue
+        cli="${HOME}/.local/bin/linger-computer-$(basename "${root}")"
+        if [ -x "${cli}" ]; then
+            log "computer: starting $(basename "${root}")"
+            "${cli}" daemon start
+            found=1
+        fi
+    done
+    if [ "${found}" -eq 0 ]; then
+        log "computer: no local Computer daemon for ${WEB_PUBLIC_ORIGIN:-this stack} (connect one from the web UI)"
+    fi
+}
+
 stop_local_computer() {
     local root cli found=0
     for root in "${HOME}/.local/share/linger/computers"/*; do
@@ -797,7 +826,7 @@ stop_local_computer() {
         log "computer: no local Computer daemon for ${WEB_PUBLIC_ORIGIN:-this stack}"
         return 0
     fi
-    log "computer: start it again with ~/.local/bin/linger-computer-local-* daemon start"
+    log "computer: scripts/build.sh run starts it again"
 }
 
 # stop_local_database stops the user-space cluster in ~/.local/pgsql when the
