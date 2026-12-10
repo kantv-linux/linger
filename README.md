@@ -240,6 +240,23 @@ No conventional package manager required. Local inference, reproducible builds, 
 ./scripts/build.sh clean
 ```
 
+#### Branches
+
+- linger-for-kanlinux
+  https://github.com/kan-linux/kan-agent/tree/linger-for-kanlinux, the default branch
+
+- initial
+  [https://github.com/kan-linux/kan-agent/tree/initial](https://github.com/kan-linux/kan-agent/tree/initial), the initial branch
+
+- kan-agent
+
+  https://github.com/kan-linux/kan-agent/tree/kan-agent, the original kan-agent branch
+
+- main
+
+  https://github.com/kan-linux/kan-agent/tree/main, track the `main` branch of [upstream linger](https://github.com/simplexai-labs/linger)
+
+
 #### How to carefully manage branches manually: One Local Repo with Two Remote GitHub Repositories
 
 | remote 名字 | 目标仓库 | 归属 | 定位 | 常规交互 |
@@ -266,6 +283,9 @@ No conventional package manager required. Local inference, reproducible builds, 
 - 公开仓库 linger 开启分支保护，防止意外提交。
 
 单本地仓库多 remote 的好处: 一套本地仓库/工作区统一承接上游同步、公开镜像、内部定制三条线，不用来回切多个本地目录/本地仓库。这个架构虽然 remote 多，但是只要角色固定、数据流方向守住，长期维护是稳定可控的。
+
+
+我们将在Kan-Linux v0.3.6/Kan-Linux v0.3.7中内置linger-for-kanlinux,取决于开发进度. 内部仓库名依然为kan-agent,但内置到镜像中的发布包参考linger官方发布包,保持linger品牌&logo&license等不变.
 
 ###### 操作参考
 ```
@@ -305,35 +325,11 @@ git push linger main
 
 ```
 
- 
-
-#### Notification
-
-We will provide built-in [linger](https://github.com/simplexai-labs/linger) support(this branch in this repo, a customized linger for Kan-Linux) since Kan-Linux v0.3.6/Kan-Linux v0.3.7.
-
 
 #### Acknowledgements
 - Thanks to [linger](https://github.com/simplexai-labs/linger)
 - Thanks to the entire local AI community
 - Special thanks to the AI assistant for extensive technical discussions, architectural advice, and writing assistance throughout the development of Kan-Agent
-
-
-
-#### Branches
-
-- linger-for-kanlinux
-  https://github.com/kan-linux/kan-agent/tree/linger-for-kanlinux, the default branch
-
-- initial
-  [https://github.com/kan-linux/kan-agent/tree/initial](https://github.com/kan-linux/kan-agent/tree/initial), the initial branch
-
-- kan-agent
-
-  https://github.com/kan-linux/kan-agent/tree/kan-agent, the original kan-agent branch
-
-- main
-
-  https://github.com/kan-linux/kan-agent/tree/main, track the `main` branch of [upstream linger](https://github.com/simplexai-labs/linger)
 
 
 #### Trademarks
