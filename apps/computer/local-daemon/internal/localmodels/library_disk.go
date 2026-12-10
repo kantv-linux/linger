@@ -829,7 +829,7 @@ func managedPiMatchesLocalSpec(stateDir string, spec DirectPiModelSpec) bool {
 	matchedModel := slices.ContainsFunc(entry.Models, func(model piModelEntry) bool {
 		return model.ID == spec.Model &&
 			model.ContextWindow == expectedContextWindow &&
-			model.MaxTokens == resolveManagedPiMaxTokens(expectedContextWindow, &model) &&
+			model.MaxTokens == resolveManagedPiMaxTokens(expectedContextWindow, expectedReasoning, &model) &&
 			samePiModelCompat(model.Compat, expectedCompat) &&
 			model.Reasoning == expectedReasoning &&
 			thinkingLevelMapsEqual(model.ThinkingLevelMap, expectedMap)
