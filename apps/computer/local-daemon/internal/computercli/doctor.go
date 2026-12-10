@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,8 +19,9 @@ import (
 	"github.com/simplexai-labs/linger/apps/computer/local-daemon/internal/platform/privatefs"
 )
 
-// productNodeVersion is the bundled Node that runs the teamhub CLI and the
-// managed Computer tools.
+// productNodeVersion is the pinned Node that runs the teamhub CLI and the
+// managed Computer tools. A runtime in the same major line at or above it is
+// accepted; the same major is what the tool ABIs are built against.
 const productNodeVersion = "26.5.0"
 
 // doctorCheck is one doctor line; JSON keeps this field order.
@@ -157,8 +159,42 @@ func bundledNodeCheck() doctorCheck {
 	return productRuntimeCheck(found)
 }
 
+// nodeVersionParts splits a Node "x.y.z" version into numeric parts.
+func nodeVersionParts(version string) (major, minor, patch int, ok bool) {
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return 0, 0, 0, false
+	}
+	var nums [3]int
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return 0, 0, 0, false
+		}
+		nums[i] = n
+	}
+	return nums[0], nums[1], nums[2], true
+}
+
+// compatibleNodeVersion reports whether found is in pinned's major line and not
+// older than pinned, matching the managed tools' nodeCompatible gate. An exact
+// match would reject the patch and minor updates of the same major that engines
+// allows, and would reject the OS runtime a package without a bundled Node runs
+// on.
+func compatibleNodeVersion(found, pinned string) bool {
+	foundMajor, foundMinor, foundPatch, foundOK := nodeVersionParts(found)
+	pinnedMajor, pinnedMinor, pinnedPatch, pinnedOK := nodeVersionParts(pinned)
+	if !foundOK || !pinnedOK || foundMajor != pinnedMajor {
+		return false
+	}
+	if foundMinor != pinnedMinor {
+		return foundMinor > pinnedMinor
+	}
+	return foundPatch >= pinnedPatch
+}
+
 func productRuntimeCheck(version string) doctorCheck {
-	if version == productNodeVersion {
+	if compatibleNodeVersion(version, productNodeVersion) {
 		return doctorCheck{Name: "product-runtime", Category: categoryConfiguration, Status: "pass", Detail: "Bundled Node " + version}
 	}
 	return doctorCheck{Name: "product-runtime", Category: categoryConfiguration, Status: "fail", Detail: "Bundled Node " + productNodeVersion + " is required; found " + version}
