@@ -597,6 +597,11 @@ export async function stageComputerTools(
     path.join(computerRoot, "tools/pi-mcp.mjs"),
     path.join(root, "extensions/pi-mcp.mjs"),
   );
+  await cp(
+    path.join(computerRoot, "tools/kan-agent"),
+    path.join(root, "extensions/kan-agent"),
+    { recursive: true },
+  );
   await stagePiLauncher(root, target);
   const cua = CUA_ARCHIVES[target];
   if (cua) {

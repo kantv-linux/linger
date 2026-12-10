@@ -79,7 +79,11 @@ func WarmupPiPrefix(ctx context.Context, profile Profile, dir, instructionsFile,
 	}
 
 	args := append([]string{"--mode", "rpc", "--no-session"}, PiRPCResourceArgs(instructionsFile)...)
-	args = append(args, "--model", model, "--extension", profile.ManagedMCPExtension, "--tools", tools)
+	args = append(args, "--model", model, "--extension", profile.ManagedMCPExtension)
+	if profile.ManagedKanAgentExtension != "" {
+		args = append(args, "--extension", profile.ManagedKanAgentExtension)
+	}
+	args = append(args, "--tools", tools)
 
 	procCtx, stop := context.WithCancel(context.Background())
 	defer stop()

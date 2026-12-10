@@ -256,6 +256,28 @@ func TestProbeByokUpstreamAndListModelsProtocols(t *testing.T) {
 	}
 }
 
+func TestExtractByokModelRowsReadsLlamaCppMetaContext(t *testing.T) {
+	rows := extractByokModelRows(map[string]any{
+		"data": []any{
+			map[string]any{"id": "gemma4-e2b", "meta": map[string]any{"n_ctx": float64(65536), "n_ctx_train": float64(131072)}},
+			map[string]any{"id": "other", "context_length": float64(32768), "meta": map[string]any{"n_ctx": float64(65536)}},
+			map[string]any{"id": "no-window", "meta": map[string]any{}},
+		},
+	})
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d, want 3", len(rows))
+	}
+	if rows[0].ContextWindow == nil || *rows[0].ContextWindow != 65536 {
+		t.Fatalf("gemma4-e2b ContextWindow = %v, want 65536", rows[0].ContextWindow)
+	}
+	if rows[1].ContextWindow == nil || *rows[1].ContextWindow != 32768 {
+		t.Fatalf("other ContextWindow = %v, want 32768 (top-level field wins)", rows[1].ContextWindow)
+	}
+	if rows[2].ContextWindow != nil {
+		t.Fatalf("no-window ContextWindow = %v, want nil", rows[2].ContextWindow)
+	}
+}
+
 func TestProbeByokUpstreamSurfacesSanitizedUpstreamErrorDetail(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

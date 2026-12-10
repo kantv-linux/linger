@@ -6,12 +6,15 @@
 #   ./scripts/build.sh preflight   check host prerequisites
 #   ./scripts/build.sh build       install deps, compile, build the Computer
 #                                  release, assemble out/linger/
+#   ./scripts/build.sh package     build the relocatable release tree
+#                                  out/package/Linger-<version>-for-kanlinux
+#                                  and its tarball
 #   ./scripts/build.sh run         ensure the local database, start the stack
 #   ./scripts/build.sh stop        stop the stack and the local database
 #   ./scripts/build.sh clean       remove out/
 #   ./scripts/build.sh help        show this help
 #
-# The release tree (out/linger/) maps onto a local install layout:
+# The development tree (out/linger/) maps onto a local install layout:
 #   linger          start script for the local stack
 #   bin/            teamhub, migrate, account (Go)
 #   web/            static Web bundle
@@ -19,8 +22,9 @@
 #   config/         VERSION and notes
 #
 # Node Services still resolves workspace packages from this checkout, so the
-# tree is runnable in place on a developer machine. A fully relocatable
-# package (no checkout) is a later trim step.
+# development tree is runnable in place on a developer machine. `package`
+# produces the self-contained tree the OS ships (system Node, no voice, no
+# Electron, no bundled PostgreSQL).
 #
 # Telemetry, logs and PIDs go under .linger-runtime/ — never secrets.
 
@@ -37,6 +41,9 @@ RUNTIME_DIR="${PROJECT_ROOT}/.linger-runtime/build"
 LOG_DIR="${RUNTIME_DIR}/logs"
 VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -1)"
 VERSION="${VERSION:-0.0.0}"
+# Hand-maintained and deliberately decoupled from the upstream tree; it names
+# our release tarball (Linger-<version>-for-kanlinux.tar.gz) and nothing else.
+LINGER_FOR_KANLINUX_VERSION="0.2.3"
 
 # Host toolchain pins (see CONTRIBUTING.md / .node-version / apps/*/go.mod).
 NODE_MIN="26.5.0"
@@ -148,9 +155,9 @@ build_go_binaries() {
     mkdir -p "${RELEASE_PATH}/bin"
     (
         cd "${PROJECT_ROOT}/apps/teamhub"
-        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/teamhub" ./cmd/teamhub
-        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/migrate" ./cmd/migrate
-        CGO_ENABLED=0 go build -trimpath -o "${RELEASE_PATH}/bin/account" ./cmd/account
+        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${RELEASE_PATH}/bin/teamhub" ./cmd/teamhub
+        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${RELEASE_PATH}/bin/migrate" ./cmd/migrate
+        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${RELEASE_PATH}/bin/account" ./cmd/account
     )
     log "build: Go binaries → ${RELEASE_PATH}/bin"
 }
@@ -244,6 +251,9 @@ export NODE_ENV="${NODE_ENV:-production}"
 # Serve the assembled web/ bundle; static-host.mjs stays in the checkout so its
 # workspace imports (sirv, negotiator) resolve.
 export LINGER_WEB_ROOT="${LINGER_WEB_ROOT:-${TREE_DIR}/web}"
+# Voice stays out of this release (no livekit/ffmpeg payload); an explicit
+# NODE_SERVICES_ROLES re-enables it once the voice runtime ships again.
+export NODE_SERVICES_ROLES="${NODE_SERVICES_ROLES:-memory,llm-wiki,agent,document}"
 
 # Environment: local defaults first, then the ignored root .env if present.
 load_env() {
@@ -379,6 +389,236 @@ build() {
     assemble_release_tree
 }
 
+# ---------------------------------------------------------------------------
+# package
+# ---------------------------------------------------------------------------
+
+# The relocatable launcher runs a release tree copied anywhere (/opt/linger):
+# system Node on PATH, runtime state under XDG state, no checkout paths.
+write_relocatable_launcher() {
+    local target="$1"
+    log "package: writing launcher"
+    cat > "${target}" <<'LAUNCHER'
+#!/usr/bin/env bash
+# Start the Linger stack from a release tree (/opt/linger or anywhere).
+# Built by scripts/build.sh package. Needs Node on PATH and PostgreSQL 17
+# with pgvector reachable through TEAMHUB_DATABASE_URL.
+set -euo pipefail
+
+TREE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+command -v node >/dev/null 2>&1 || {
+    echo "[linger] node not found on PATH" >&2
+    exit 1
+}
+export NODE_ENV="${NODE_ENV:-production}"
+export LINGER_WEB_ROOT="${LINGER_WEB_ROOT:-${TREE_DIR}/web/dist}"
+# Voice stays out of this release (no livekit/ffmpeg payload); an explicit
+# NODE_SERVICES_ROLES re-enables it once the voice runtime ships again.
+export NODE_SERVICES_ROLES="${NODE_SERVICES_ROLES:-memory,llm-wiki,agent,document}"
+export COMPUTER_RELEASE_DIR="${COMPUTER_RELEASE_DIR:-${TREE_DIR}/computer-release}"
+
+load_env() {
+    local file="$1"
+    [ -f "${file}" ] || return 0
+    set -a
+    # shellcheck disable=SC1090
+    . "${file}"
+    set +a
+}
+load_env "${TREE_DIR}/config/linger.env"
+
+STATE_DIR="${LINGER_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/linger}"
+mkdir -p "${STATE_DIR}"
+PID_FILE="${STATE_DIR}/stack.pids"
+PIDS=()
+cleanup() {
+    local pid
+    for pid in "${PIDS[@]:-}"; do
+        [ -n "${pid}" ] && kill "${pid}" 2>/dev/null || true
+    done
+    rm -f "${PID_FILE}"
+}
+trap cleanup EXIT INT TERM
+
+log() { printf '[linger] %s\n' "$*"; }
+
+log "migrating the TeamHub database"
+"${TREE_DIR}/bin/migrate"
+
+# One owner account for this stack; the password stays in the state directory.
+OWNER_FILE="${STATE_DIR}/local-owner.json"
+if [ -f "${OWNER_FILE}" ]; then
+    OWNER_EMAIL="$(OWNER_FILE="${OWNER_FILE}" node -p "JSON.parse(require('node:fs').readFileSync(process.env.OWNER_FILE, 'utf8')).owner_email")"
+    OWNER_PASSWORD="$(OWNER_FILE="${OWNER_FILE}" node -p "JSON.parse(require('node:fs').readFileSync(process.env.OWNER_FILE, 'utf8')).owner_password")"
+    printf '%s' "${OWNER_PASSWORD}" | "${TREE_DIR}/bin/account" create-owner --email "${OWNER_EMAIL}" --password-stdin
+else
+    OWNER_EMAIL="${OWNER_EMAIL:-owner@linger.local}"
+    OWNER_PASSWORD="$(od -An -N10 -tx1 /dev/urandom | tr -d ' \n')"
+    printf '%s' "${OWNER_PASSWORD}" | "${TREE_DIR}/bin/account" create-owner --email "${OWNER_EMAIL}" --password-stdin
+    printf '%s' "${OWNER_PASSWORD}" | "${TREE_DIR}/bin/account" set-password --email "${OWNER_EMAIL}" --password-stdin
+    printf '{\n  "owner_email": "%s",\n  "owner_password": "%s"\n}\n' "${OWNER_EMAIL}" "${OWNER_PASSWORD}" > "${OWNER_FILE}"
+    chmod 600 "${OWNER_FILE}"
+    log "owner account ready (password saved in ${OWNER_FILE})"
+fi
+
+log "starting TeamHub"
+"${TREE_DIR}/bin/teamhub" &
+PIDS+=($!)
+
+log "starting Node Services"
+node "${TREE_DIR}/services/dist/main.js" &
+PIDS+=($!)
+
+log "starting Web on http://localhost:${PORT:-3000}"
+PORT="${PORT:-3000}" \
+TEAMHUB_BASE_URL="${TEAMHUB_BASE_URL:-http://127.0.0.1:8080}" \
+TEAMHUB_NODE_SERVICES_URL="${TEAMHUB_NODE_SERVICES_URL:-http://127.0.0.1:4319}" \
+TEAMHUB_DOCUMENT_RUNTIME_URL="${TEAMHUB_DOCUMENT_RUNTIME_URL:-http://127.0.0.1:4321}" \
+    node "${TREE_DIR}/web/static-host.mjs" &
+PIDS+=($!)
+
+mkdir -p "$(dirname "${PID_FILE}")"
+printf 'teamhub %s\nnode-services %s\nweb %s\nlinger %s\n' \
+    "${PIDS[0]}" "${PIDS[1]}" "${PIDS[2]}" "$$" > "${PID_FILE}"
+
+log "stack up (pids: ${PIDS[*]}); Ctrl-C to stop"
+wait
+LAUNCHER
+    chmod +x "${target}"
+}
+
+# kan-linux serves this OS only. The deps part's pinned Node runtime exists to
+# install the Computer daemon on machines that ship no Node; this OS already
+# provides one, so the package swaps it for a launcher that runs the system
+# binary and rewrites the content-addressed part and its release.json entry.
+# Every consumer resolves Node through runtime/bin/node, so keeping a
+# regular executable there leaves the bundle layout and its integrity checks
+# untouched.
+replace_bundled_node_runtime() {
+    local release_dir="$1"
+    local files_dir="${release_dir}/files"
+    local deps work middle hash size name
+    deps="$(find "${files_dir}" -maxdepth 1 -name 'deps-*.tar.gz' | head -1)"
+    [ -n "${deps}" ] || return 0
+    log "package: replacing the bundled Node runtime in $(basename "${deps}")"
+    work="$(mktemp -d)"
+    tar -xzf "${deps}" -C "${work}"
+    rm -rf "${work}/runtime"
+    mkdir -p "${work}/runtime/bin"
+    cat > "${work}/runtime/bin/node" <<'NODE_LAUNCHER'
+#!/bin/sh
+# This package bundles no Node.js runtime; run the operating system's node.
+# Set LINGER_NODE to point at a specific binary.
+if [ -n "${LINGER_NODE:-}" ]; then
+  exec "$LINGER_NODE" "$@"
+fi
+if [ -x /opt/node/bin/node ]; then
+  exec /opt/node/bin/node "$@"
+fi
+if command -v node >/dev/null 2>&1; then
+  exec node "$@"
+fi
+echo 'Linger needs Node.js on PATH, or LINGER_NODE set to a node binary. This package bundles none.' >&2
+exit 127
+NODE_LAUNCHER
+    chmod 755 "${work}/runtime/bin/node"
+    printf '%s\n' \
+        'This package bundles no Node.js runtime; runtime/bin/node runs the operating system node.' \
+        'Node.js is distributed separately by its upstream under the MIT license.' \
+        > "${work}/runtime/LICENSE"
+    rm -f "${deps}"
+    local repack="${work}.tar.gz"
+    tar -czf "${repack}" -C "${work}" .
+    hash="$(sha256sum "${repack}" | awk '{print $1}')"
+    size="$(stat -c%s "${repack}")"
+    middle="$(basename "${deps}")"
+    middle="${middle#deps-}"
+    middle="${middle%-*.tar.gz}"
+    name="deps-${middle}-${hash}.tar.gz"
+    mv "${repack}" "${files_dir}/${name}"
+    rm -rf "${work}"
+    DEPS_FILE="${name}" DEPS_SHA="${hash}" DEPS_SIZE="${size}" \
+        RELEASE_JSON="${release_dir}/release.json" node <<'NODE'
+const fs = require("node:fs");
+const file = process.env.RELEASE_JSON;
+const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+for (const target of Object.values(manifest.targets ?? {})) {
+    if (!target.deps) continue;
+    target.deps = {
+        file: process.env.DEPS_FILE,
+        sha256: process.env.DEPS_SHA,
+        size: Number(process.env.DEPS_SIZE),
+    };
+}
+fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+NODE
+}
+
+package_release() {
+    local pkg_parent="${OUT_DIR}/package"
+    local pkg_name="Linger-${LINGER_FOR_KANLINUX_VERSION}-for-kanlinux"
+    local pkg_tree="${pkg_parent}/${pkg_name}"
+    local computer_release="${PROJECT_ROOT}/.linger-runtime/computer-release"
+
+    [ -x "${RELEASE_PATH}/bin/teamhub" ] \
+        || die "no build tree at ${RELEASE_PATH}; run scripts/build.sh build first"
+    [ -d "${PROJECT_ROOT}/apps/web/dist" ] \
+        || die "no Web build at apps/web/dist; run scripts/build.sh build first"
+    [ -f "${computer_release}/release.json" ] \
+        || die "no Computer release in ${computer_release}; run scripts/build.sh build first"
+
+    log "package: assembling ${pkg_tree}"
+    rm -rf "${pkg_parent}"
+    mkdir -p "${pkg_tree}/bin" "${pkg_tree}/web" "${pkg_tree}/config"
+
+    cp -a "${RELEASE_PATH}/bin/." "${pkg_tree}/bin/"
+
+    log "package: Web (static bundle + bundled static host)"
+    mkdir -p "${pkg_tree}/web/dist"
+    cp -a "${PROJECT_ROOT}/apps/web/dist/." "${pkg_tree}/web/dist/"
+    "${PROJECT_ROOT}/apps/web/node_modules/.bin/esbuild" --bundle --platform=node \
+        --format=esm --target=node26 \
+        --outfile="${pkg_tree}/web/static-host.mjs" \
+        "${PROJECT_ROOT}/apps/web/static-host.mjs"
+
+    log "package: Node Services runtime (bundles + pruned externals)"
+    node "${PROJECT_ROOT}/scripts/package-runtime.mjs" \
+        "${PROJECT_ROOT}" "${pkg_tree}/services"
+
+    log "package: Computer release"
+    cp -a "${computer_release}" "${pkg_tree}/computer-release"
+    replace_bundled_node_runtime "${pkg_tree}/computer-release"
+
+    printf '%s\n' "${VERSION}" > "${pkg_tree}/config/VERSION"
+    cat > "${pkg_tree}/config/README.txt" <<EOF
+Linger ${VERSION} — release tree (scripts/build.sh package)
+
+  ./linger     start TeamHub + Node Services + Web (needs Node on PATH)
+  bin/         teamhub, migrate, account (stripped)
+  services/    Node Services bundles + production externals (no voice)
+  web/         static Web bundle + bundled static host
+  computer-release/  /install payload (daemon + computer tools; no pinned Node)
+  config/      VERSION, this note, optional linger.env
+
+Runtime requirements:
+  - Node.js on PATH (kan-linux ships it; this package bundles none)
+  - PostgreSQL 17 with pgvector (TEAMHUB_DATABASE_URL in config/linger.env
+    or the environment)
+  - No Electron shell, no voice runtime, no bundled PostgreSQL or Node.
+
+kan-linux install layout: copy this tree to /opt/linger and link
+/usr/local/bin/linger to /opt/linger/linger.
+EOF
+    write_relocatable_launcher "${pkg_tree}/linger"
+
+    local tarball="${OUT_DIR}/${pkg_name}.tar.gz"
+    log "package: tarball ${tarball}"
+    tar -czf "${tarball}" -C "${pkg_parent}" "${pkg_name}"
+
+    log "package: done"
+    du -sh "${pkg_tree}" "${pkg_tree}"/* "${tarball}"
+}
+
 clean() {
     rm -rf "${OUT_DIR}"
     log "clean: removed ${OUT_DIR}"
@@ -462,7 +702,14 @@ run_stack() {
     load_env "${PROJECT_ROOT}/scripts/local-defaults.env"
     load_env "${PROJECT_ROOT}/.env"
     ensure_database
-    exec "${RELEASE_PATH}/linger"
+    # The stack starts as a background job so the Local Computer daemon can
+    # come up against it (its start waits for the gateway to confirm the
+    # connection, which the stack provides); wait keeps the verb in the
+    # foreground. stop_stack still owns teardown.
+    "${RELEASE_PATH}/linger" &
+    local linger_pid=$!
+    start_local_computer
+    wait "${linger_pid}"
 }
 
 # stop_stack stops the stack run started, the local Computer daemon the
@@ -540,6 +787,28 @@ stop_stack_processes() {
 # match the web-origin each installation recorded instead of guessing it.
 # Loaded local models and voice sidecars stop with it, as the Desktop does
 # on quit.
+# start_local_computer starts the local Computer daemon stop_local_computer
+# stops: the one the /install route enrolled for this web origin. Starting an
+# already-running daemon is a no-op, and a missing one is left to the web UI's
+# Connect-your-computer flow.
+start_local_computer() {
+    local root cli found=0
+    for root in "${HOME}/.local/share/linger/computers"/*; do
+        [ -d "${root}" ] || continue
+        [ "$(cat "${root}/web-origin" 2>/dev/null)" = "${WEB_PUBLIC_ORIGIN:-}" ] \
+            || continue
+        cli="${HOME}/.local/bin/linger-computer-$(basename "${root}")"
+        if [ -x "${cli}" ]; then
+            log "computer: starting $(basename "${root}")"
+            "${cli}" daemon start
+            found=1
+        fi
+    done
+    if [ "${found}" -eq 0 ]; then
+        log "computer: no local Computer daemon for ${WEB_PUBLIC_ORIGIN:-this stack} (connect one from the web UI)"
+    fi
+}
+
 stop_local_computer() {
     local root cli found=0
     for root in "${HOME}/.local/share/linger/computers"/*; do
@@ -557,7 +826,7 @@ stop_local_computer() {
         log "computer: no local Computer daemon for ${WEB_PUBLIC_ORIGIN:-this stack}"
         return 0
     fi
-    log "computer: start it again with ~/.local/bin/linger-computer-local-* daemon start"
+    log "computer: scripts/build.sh run starts it again"
 }
 
 # stop_local_database stops the user-space cluster in ~/.local/pgsql when the
@@ -597,21 +866,32 @@ Usage: scripts/build.sh <verb>
 
   preflight   check host prerequisites (Node, pnpm, Go, PostgreSQL 17+pgvector)
   build       preflight + pnpm install + compile + Computer release + out/linger/
+  package     build the relocatable release tree
+              out/package/Linger-<version>-for-kanlinux and its tarball
   run         ensure the local database, then start the out/linger stack
   stop        stop the stack run started and the local database
   clean       remove out/
   help        show this help
 
-Release tree (out/linger/):
+Development tree (out/linger/):
   linger          start the local stack (TeamHub, Node Services, Web)
   bin/            teamhub, migrate, account
   services/       Node Services (dist/, prompts/, this checkout's node_modules)
   web/            static Web bundle
   config/         VERSION and notes
 
+Release tree (out/package/Linger-<version>-for-kanlinux, built by package):
+  linger          relocatable launcher (system Node, voice-free roles)
+  bin/            stripped teamhub, migrate, account
+  services/       Node Services bundles + production externals (no voice)
+  web/            static Web bundle + bundled static host
+  computer-release/   /install payload for Connect-your-computer
+  config/         VERSION, notes, optional linger.env
+
 Examples:
   ./scripts/build.sh preflight
   ./scripts/build.sh build
+  ./scripts/build.sh package
   ./scripts/build.sh run
   ./scripts/build.sh stop
   ./scripts/build.sh clean
@@ -639,6 +919,9 @@ case "$1" in
         ;;
     build)
         build
+        ;;
+    package)
+        package_release
         ;;
     run)
         run_stack

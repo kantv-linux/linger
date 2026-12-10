@@ -19,6 +19,10 @@ var quickJSAssets = []string{
 
 type Installation struct {
 	NodePath, PlaywrightEntry, PiExtension, PiEntry, PiVersion, CuaPath string
+	// KanAgentExtension holds the kan-agent Pi extension shipped beside the
+	// managed MCP extension (extensions/kan-agent/index.ts), empty when the
+	// Computer tools carry none.
+	KanAgentExtension string
 	// PowerShellPath holds the bundled PowerShell 7 executable on Windows when
 	// present under resources/runtime/pwsh/pwsh.exe.
 	PowerShellPath string
@@ -163,6 +167,10 @@ func Installed(executable string) (*Installation, error) {
 		PiExtension:     filepath.Join(tools, filepath.FromSlash(manifest.Pi)),
 		PiEntry:         filepath.Join(tools, filepath.FromSlash(manifest.PiEntry)),
 		PiVersion:       manifest.Versions.Pi,
+	}
+	kanAgent := filepath.Join(filepath.Dir(installed.PiExtension), "kan-agent", "index.ts")
+	if info, err := os.Stat(kanAgent); err == nil && info.Mode().IsRegular() {
+		installed.KanAgentExtension = kanAgent
 	}
 	if strings.HasSuffix(strings.ToLower(executable), ".exe") {
 		roots := []string{root}

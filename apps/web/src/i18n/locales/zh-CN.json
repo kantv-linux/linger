@@ -1414,6 +1414,7 @@
     "inUse": "使用中",
     "byokUrl": "API 地址",
     "byokUrlInvalid": "请输入完整的 http(s) 地址，不要包含查询参数。",
+    "byokUrlHint": "兼容 OpenAI 的 chat completions 接口完整地址——可以是云端 API，也可以是本机上的服务，例如 http://127.0.0.1:8125/v1/chat/completions。",
     "byokEdit": "编辑",
     "byokChangeKey": "更换",
     "byokKeepSavedKey": "保留原密钥",

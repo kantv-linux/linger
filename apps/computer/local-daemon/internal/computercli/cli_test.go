@@ -756,13 +756,38 @@ func TestDoctorReportsEveryCheck(t *testing.T) {
 	}
 }
 
+func TestCompatibleNodeVersion(t *testing.T) {
+	for _, tc := range []struct {
+		found  string
+		pinned string
+		want   bool
+	}{
+		{found: "26.5.0", pinned: "26.5.0", want: true},
+		{found: "26.13.1", pinned: "26.5.0", want: true},
+		{found: "26.5.1", pinned: "26.5.0", want: true},
+		{found: "26.6.0", pinned: "26.5.0", want: true},
+		{found: "26.5.0", pinned: "26.13.1", want: false},
+		{found: "26.4.9", pinned: "26.5.0", want: false},
+		{found: "25.9.9", pinned: "26.5.0", want: false},
+		{found: "27.0.0", pinned: "26.5.0", want: false},
+		{found: "26.5", pinned: "26.5.0", want: false},
+		{found: "", pinned: "26.5.0", want: false},
+		{found: "26.5.0-rc1", pinned: "26.5.0", want: false},
+		{found: "26.5.0", pinned: "not.a.version", want: false},
+	} {
+		if got := compatibleNodeVersion(tc.found, tc.pinned); got != tc.want {
+			t.Fatalf("compatibleNodeVersion(%q, %q) = %v, want %v", tc.found, tc.pinned, got, tc.want)
+		}
+	}
+}
+
 func TestDoctorFailures(t *testing.T) {
 	f := newFixture(t)
-	f.deps.productRuntime = func() doctorCheck { return productRuntimeCheck("26.6.0") }
+	f.deps.productRuntime = func() doctorCheck { return productRuntimeCheck("25.9.9") }
 	if code := f.run("doctor", "--json", "--config", f.configPath); code != 10 {
 		t.Fatalf("node exit=%d", code)
 	}
-	if !strings.Contains(f.stdout.String(), `"detail": "Bundled Node 26.5.0 is required; found 26.6.0"`) || !strings.Contains(f.stdout.String(), `"ok": false`) {
+	if !strings.Contains(f.stdout.String(), `"detail": "Bundled Node 26.5.0 is required; found 25.9.9"`) || !strings.Contains(f.stdout.String(), `"ok": false`) {
 		t.Fatalf("node report=%s", f.stdout.String())
 	}
 

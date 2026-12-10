@@ -224,6 +224,8 @@ export const localModelsMessages = defineMessages("localModels", {
   inUse: "In use",
   byokUrl: "API URL",
   byokUrlInvalid: "Enter a full http(s) URL without query parameters.",
+  byokUrlHint:
+    "Full address of an OpenAI-compatible chat completions endpoint — a hosted API or a server on this computer, like http://127.0.0.1:8125/v1/chat/completions.",
   byokEdit: "Edit",
   byokChangeKey: "Change",
   byokKeepSavedKey: "Keep saved",
