@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -71,5 +72,22 @@ describe("cleanup-devenv", () => {
       env: { ...process.env, HOME: home },
     });
     expect(stdout).toContain("nothing of Linger");
+  });
+
+  it("stops the stack before removing its state", async () => {
+    const home = await fakeHome();
+    const state = path.join(home, ".local/state/linger");
+    await mkdir(state, { recursive: true });
+    const stack = spawn("sleep", ["30"], { stdio: "ignore" });
+    const exited = once(stack, "exit");
+    await writeFile(path.join(state, "stack.pids"), `teamhub ${stack.pid}\n`);
+
+    await execFileAsync("bash", [cleanupScript, "--yes"], {
+      env: { ...process.env, HOME: home },
+    });
+
+    await exited;
+    expect(() => process.kill(stack.pid!, 0)).toThrow();
+    await expect(stat(state)).rejects.toThrow();
   });
 });

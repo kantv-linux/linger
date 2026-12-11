@@ -60,6 +60,23 @@ if (( yes == 0 )); then
     esac
 fi
 
+# Stop what is still running against the state about to go away: a process
+# whose files are deleted keeps its port and then answers with whatever it
+# had, which the next deploy.sh run cannot tell from a healthy one.
+if [ -f "${HOME}/.local/state/linger/stack.pids" ]; then
+    printf '[cleanup] stopping the Linger stack\n'
+    while read -r name pid; do
+        [ -n "${pid:-}" ] && kill "${pid}" 2>/dev/null || true
+    done < "${HOME}/.local/state/linger/stack.pids"
+    sleep 1
+fi
+for cli in "${HOME}/.local/bin/linger-computer-"*; do
+    if [ -x "${cli}" ]; then
+        printf '[cleanup] stopping %s\n' "$(basename "${cli}")"
+        "${cli}" daemon stop >/dev/null 2>&1 || true
+    fi
+done
+
 # Stop the cluster before its files go away: a postmaster whose data
 # directory is deleted keeps answering on the port and then fails every query.
 if [ -d "${HOME}/.local/pgsql/data" ] && command -v pg_ctl >/dev/null 2>&1; then
