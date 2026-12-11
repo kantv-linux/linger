@@ -534,6 +534,25 @@ else
     log "no local model (llm/*.gguf or LINGER_LLAMA_MODEL); llama-server not started"
 fi
 
+# Connect this machine's Local Computer: install it from computer-release/,
+# pair it with this stack, and start it. This stands in for onboarding's first
+# two steps (curl|bash install + command-line login), so a first run lands the
+# user in the product with the computer connected. Failure is never fatal: the
+# web UI's Connect-your-computer flow still works.
+if [ -f "${TREE_DIR}/connect-local-computer.mjs" ]; then
+    log "connecting this computer"
+    if command -v curl >/dev/null 2>&1; then
+        for ((attempt = 0; attempt < 30; attempt++)); do
+            curl -fsS "${TEAMHUB_BASE_URL:-http://127.0.0.1:8080}/healthz" >/dev/null 2>&1 && break
+            sleep 1
+        done
+    fi
+    LINGER_STATE_DIR="${STATE_DIR}" \
+        TEAMHUB_BASE_URL="${TEAMHUB_BASE_URL:-http://127.0.0.1:8080}" \
+        node "${TREE_DIR}/connect-local-computer.mjs" \
+        || log "could not connect this computer; connect it from the web UI"
+fi
+
 mkdir -p "$(dirname "${PID_FILE}")"
 {
     printf 'teamhub %s\nnode-services %s\nweb %s\n' "${PIDS[0]}" "${PIDS[1]}" "${PIDS[2]}"
@@ -839,6 +858,7 @@ package_release() {
     log "package: Computer release"
     cp -a "${computer_release}" "${pkg_tree}/computer-release"
     replace_bundled_node_runtime "${pkg_tree}/computer-release"
+    cp -a "${PROJECT_ROOT}/scripts/connect-local-computer.mjs" "${pkg_tree}/connect-local-computer.mjs"
 
     printf '%s\n' "${VERSION}" > "${pkg_tree}/config/VERSION"
     cat > "${pkg_tree}/config/README.txt" <<EOF
@@ -846,10 +866,16 @@ Linger ${VERSION} — release tree (scripts/build.sh package)
 
   ./linger     start TeamHub + Node Services + Web (needs Node on PATH);
                also starts the bundled llama-server when a model resolves
-               (LINGER_LLAMA_MODEL, else the single llm/*.gguf)
+               (LINGER_LLAMA_MODEL, else the single llm/*.gguf), and installs,
+               pairs, and starts this machine's Local Computer (see
+               connect-local-computer.mjs)
   ./linger-browser-launcher.sh
                desktop/dock entry: ./linger if the stack is down, then open
                the browser at http://localhost:3000
+  connect-local-computer.mjs
+               install + pair + start this machine's Local Computer, so the
+               web UI opens with the computer connected; run it by hand to
+               redo that (idempotent)
   bin/         teamhub, migrate, account (stripped) and the bundled
                llama.cpp tools — llama-server (managed runtime), llama-cli,
                llama-completion, llama-bench, llama-mtmd-cli,
