@@ -43,11 +43,12 @@ RELEASE_NAME="linger"
 RELEASE_PATH="${OUT_DIR}/${RELEASE_NAME}"
 RUNTIME_DIR="${PROJECT_ROOT}/.linger-runtime/build"
 LOG_DIR="${RUNTIME_DIR}/logs"
-VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' package.json | head -1)"
-VERSION="${VERSION:-0.0.0}"
-# Hand-maintained and deliberately decoupled from the upstream tree; it names
-# our release tarball (Linger-<version>-for-kanlinux.tar.gz) and nothing else.
+# The release tree's own version, hand-maintained and deliberately decoupled
+# from the upstream tree (whose workspace root carries a placeholder version).
+# It names the tree and its tarball (Linger-<version>-for-kanlinux) and is the
+# version a human reads off the tree: config/VERSION and the READMEs.
 LINGER_FOR_KANLINUX_VERSION="0.2.3"
+VERSION="${LINGER_FOR_KANLINUX_VERSION}"
 # The release tree the package verb builds and the package_run/package_stop
 # verbs drive; one definition so the three cannot drift apart.
 PACKAGE_TREE="${OUT_DIR}/package/Linger-${LINGER_FOR_KANLINUX_VERSION}-for-kanlinux"
