@@ -848,7 +848,6 @@ function ComputerModels({
               />
             </Notice>
           ) : null}
-          <LocalModelDownloadPrompt />
           <ByokPanel
             computerId={computerId}
             disabled={switching || offline}
@@ -866,6 +865,7 @@ function ComputerModels({
         </>
       ) : view ? (
         <>
+          <LocalModelDownloadPrompt />
           <LocalModelsKitUpdateBanner
             computerId={computerId}
             offline={offline}

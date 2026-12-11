@@ -1338,7 +1338,7 @@
     "localModelPromptDownload": "从 Hugging Face 下载",
     "localModelPromptMirror": "从中国镜像下载",
     "localModelPromptPlacement": "保存为 linger 启动器所在目录下的 llm/gemma-4-E4B_q4_0-it.gguf —— llm/ 里只放一个 .gguf —— 或把 LINGER_LLAMA_MODEL 指向你自己的任意 .gguf。启动栈会为它拉起自带的 llama-server。",
-    "localModelPromptEndpoint": "然后把本表单指向该服务：base URL http://127.0.0.1:8125/v1，endpoint /chat/completions，model id \"gemma4-e2b\"。",
+    "localModelPromptEndpoint": "然后在 BYOK 标签页把表单指向该服务：base URL http://127.0.0.1:8125/v1，endpoint /chat/completions，model id \"gemma4-e2b\"。",
     "recommended": "推荐",
     "selectedModel": "已选择",
     "postureSlotCount": {

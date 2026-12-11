@@ -120,7 +120,7 @@ export const localModelsMessages = defineMessages("localModels", {
   localModelPromptPlacement:
     "Save it as llm/gemma-4-E4B_q4_0-it.gguf in the folder the linger launcher sits in — keep exactly one .gguf in llm/ — or set LINGER_LLAMA_MODEL to any .gguf of your own. The stack starts its own llama-server for it.",
   localModelPromptEndpoint:
-    'Then point this form at that server: base URL http://127.0.0.1:8125/v1, endpoint /chat/completions, model id "gemma4-e2b".',
+    'Then, on the BYOK tab, point the form at that server: base URL http://127.0.0.1:8125/v1, endpoint /chat/completions, model id "gemma4-e2b".',
   recommended: "Recommended",
   selectedModel: "Selected",
   sectionMyModels: "My Models",
