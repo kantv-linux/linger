@@ -909,6 +909,7 @@ kan-linux install layout: copy this tree to /opt/linger and link
 EOF
     write_relocatable_launcher "${pkg_tree}/linger"
     write_browser_launcher "${pkg_tree}/linger-browser-launcher.sh"
+    cp -a "${PROJECT_ROOT}/scripts/linger-browser-launcher-for-release.sh" "${pkg_tree}/linger-browser-launcher.sh"
     cat > "${pkg_tree}/llm/README.txt" <<EOF
 Place exactly one .gguf model here and ./linger starts llama-server with it,
 or point Settings › Models at a .gguf anywhere on this machine — that is the

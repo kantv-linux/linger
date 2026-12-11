@@ -234,9 +234,7 @@ function readOwner() {
 function startDaemon(cli) {
   // `daemon start` refuses to start a second daemon, so a login that already
   // started one, or a rerun over a live daemon, must not count as a failure.
-  if (
-    spawnSync(cli.path, ["daemon", "status"], { stdio: "ignore" }).status === 0
-  ) {
+  if (daemonRunning(cli)) {
     log(`${cli.name} is already running`);
     return;
   }
@@ -246,6 +244,23 @@ function startDaemon(cli) {
   });
   if (result.status !== 0) {
     fail(`${cli.name} daemon start failed (exit ${result.status})`);
+  }
+}
+
+// `daemon status` always exits 0 — it reports, it does not judge — so
+// liveness comes from its structured state field.
+function daemonRunning(cli) {
+  const result = spawnSync(cli.path, ["daemon", "status", "--json"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (result.status !== 0) {
+    return false;
+  }
+  try {
+    return JSON.parse(result.stdout).daemon?.state === "running";
+  } catch {
+    return false;
   }
 }
 
