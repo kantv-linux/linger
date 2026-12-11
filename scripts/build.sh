@@ -653,12 +653,13 @@ collect_runtime_deps() {
 # tree's bin/ and proves self-containment: with no library path at all, $ORIGIN
 # must resolve every bundled lib from beside the binaries and each tool must
 # run. llama-server is the managed local-inference runtime; llama-cli,
-# llama-completion and llama-bench ship beside it so the OS has llama.cpp
-# built in.
+# llama-completion, llama-bench, llama-mtmd-cli and llama-gguf-split ship
+# beside it so the OS has llama.cpp built in.
 stage_llama_runtime() {
     local pkg_tree="$1"
     local bin_dir="${pkg_tree}/bin"
-    local tools=(llama-server llama-cli llama-completion llama-bench)
+    local tools=(llama-server llama-cli llama-completion llama-bench
+        llama-mtmd-cli llama-gguf-split)
     local tool ver missing vulkan_src
 
     resolve_llama_runtime
@@ -733,7 +734,8 @@ Linger ${VERSION} — release tree (scripts/build.sh package)
   ./linger     start TeamHub + Node Services + Web (needs Node on PATH)
   bin/         teamhub, migrate, account (stripped) and the bundled
                llama.cpp tools — llama-server (managed runtime), llama-cli,
-               llama-completion, llama-bench — each with its non-system .so
+               llama-completion, llama-bench, llama-mtmd-cli,
+               llama-gguf-split — each with its non-system .so
                (\$ORIGIN RPATH; run with no library path)
   services/    Node Services bundles + production externals (no voice)
   web/         static Web bundle + bundled static host
@@ -1024,7 +1026,8 @@ Release tree (out/package/Linger-<version>-for-kanlinux, built by package):
   linger          relocatable launcher (system Node, voice-free roles)
   bin/            stripped teamhub, migrate, account + the bundled llama.cpp
                   tools (llama-server, llama-cli, llama-completion,
-                  llama-bench with their non-system .so, \$ORIGIN RPATH,
+                  llama-bench, llama-mtmd-cli, llama-gguf-split with their
+                  non-system .so, \$ORIGIN RPATH,
                   staged from the ggml-hexagon x86-64 build — see
                   KAN_GGMLHEXAGON_PATH / KAN_GGMLHEXAGON_BIN / KAN_VULKAN_LIB)
   services/       Node Services bundles + production externals (no voice)
