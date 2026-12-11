@@ -34,11 +34,13 @@ export const MIN_CPU_INFERENCE_MEM_BYTES = 8 * 1024 * 1024 * 1024;
 export const MIN_CPU_INFERENCE_CORES = 4;
 
 /**
- * The launch settings (kan-agent HLD §4.3). The context window is bounded rather
- * than the model's training context: the bundled gemma-4 reports 131072 and would
- * size its KV cache for it. `--reasoning-budget 128` is what keeps that window
- * enough for an answer — a thinking model otherwise spends the whole completion
- * budget on reasoning and the reply is cut.
+ * The launch settings. The context window is bounded rather than the model's
+ * training context: the bundled gemma-4 reports 131072 and would size its KV
+ * cache for it. `--reasoning-budget 128` is what keeps that window enough for
+ * an answer — a thinking model otherwise spends the whole completion budget on
+ * reasoning and the reply is cut. Thread count and the prompt batch are left to
+ * the engine: pinning them here measured 35% slower prompt processing on a
+ * 4.6k-token prompt (90 vs 139 tok/s), which is most of an Agent's first wait.
  */
 export function serverArgs(model, port, options = {}) {
   const enableGpu = options.enableGpu === true;
@@ -48,12 +50,8 @@ export function serverArgs(model, port, options = {}) {
     enableGpu ? "99" : "0",
     // CPU-only must not touch a device at all: every buffer stays on the host.
     ...(enableGpu ? [] : ["--device", "none", "--no-op-offload"]),
-    "-t",
-    String(llamaThreads()),
     "--ctx-size",
     "16384",
-    "--ubatch-size",
-    "64",
     "--poll",
     "1000",
     "--no-warmup",
@@ -80,15 +78,6 @@ export function serverArgs(model, port, options = {}) {
     "-m",
     model,
   ];
-}
-
-/**
- * Decode threads for llama-server: the host's logical CPUs, capped so a many-core
- * box does not oversubscribe a memory-bound model.
- */
-function llamaThreads() {
-  const n = cpus().length;
-  return Math.max(2, Math.min(n <= 4 ? n : Math.floor(n * 0.75), 12));
 }
 
 /** Snapshot of CPU / memory / GPU as the OS reports them. */

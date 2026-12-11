@@ -39,8 +39,17 @@ describe("serverArgs", () => {
     expect(args).toContain("--no-op-offload");
     expect(args[args.indexOf("-ngl") + 1]).toBe("0");
     expect(args[args.indexOf("--ctx-size") + 1]).toBe("16384");
+    expect(args[args.indexOf("--reasoning-budget") + 1]).toBe("128");
     expect(args[args.indexOf("--alias") + 1]).toBe("model");
     expect(args[args.indexOf("-m") + 1]).toBe("/m/model.gguf");
+  });
+
+  it("leaves thread count and prompt batch to the engine", () => {
+    // Pinning them measured 35% slower prompt processing on a 4.6k-token
+    // prompt, which is most of an Agent's first wait.
+    const args = serverArgs("/m/model.gguf", 8125);
+    expect(args).not.toContain("-t");
+    expect(args).not.toContain("--ubatch-size");
   });
 
   it("opts into GPU/Vulkan offload when asked", () => {
