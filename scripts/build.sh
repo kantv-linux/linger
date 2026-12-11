@@ -844,6 +844,9 @@ Linger ${VERSION} — release tree (scripts/build.sh package)
   web/         static Web bundle + bundled static host
   computer-release/  /install payload (daemon + computer tools; no pinned Node)
   config/      VERSION, this note, optional linger.env
+  LICENSE, NOTICE         Linger's license and notices (upstream, verbatim)
+  LICENSE.llama.cpp       the bundled llama.cpp runtime's license (MIT)
+  linger.png              the logo (the desktop/dock icon entry points here)
 
 Runtime requirements:
   - Node.js on PATH (kan-linux ships it; this package bundles none)
@@ -862,6 +865,17 @@ No model = no llama-server (the stack still runs); LINGER_LLAMA_MODEL=<path>
 points at a model kept elsewhere. Models are never bundled: too big for the
 image, and users may bring their own.
 EOF
+
+    # Compliance: the release carries Linger's LICENSE/NOTICE verbatim plus the
+    # llama.cpp runtime's LICENSE (the binaries staged from ggml-hexagon) and
+    # the logo (whose removal the license forbids). Licenses of the two
+    # projects' own dependencies stay with those projects.
+    log "package: licenses and logo"
+    resolve_llama_runtime
+    cp "${PROJECT_ROOT}/LICENSE" "${pkg_tree}/LICENSE"
+    cp "${PROJECT_ROOT}/NOTICE" "${pkg_tree}/NOTICE"
+    cp "${PROJECT_ROOT}/assets/linger.png" "${pkg_tree}/linger.png"
+    cp "${GGMLHEXAGON_PATH}/LICENSE" "${pkg_tree}/LICENSE.llama.cpp"
 
     local tarball="${OUT_DIR}/${pkg_name}.tar.gz"
     log "package: tarball ${tarball}"
@@ -1247,6 +1261,9 @@ Release tree (out/package/Linger-<version>-for-kanlinux, built by package):
   web/            static Web bundle + bundled static host
   computer-release/   /install payload for Connect-your-computer
   config/         VERSION, notes, optional linger.env
+  LICENSE, NOTICE, LICENSE.llama.cpp, linger.png
+                  Linger's license/notices, the llama.cpp runtime's license,
+                  and the logo
 
 Examples:
   ./scripts/build.sh preflight
