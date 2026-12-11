@@ -9,6 +9,9 @@
 #   ./scripts/build.sh package     build the relocatable release tree
 #                                  out/package/Linger-<version>-for-kanlinux
 #                                  and its tarball
+#   ./scripts/build.sh package_run  start that release tree (self-contained
+#                                  run of the package, not the dev tree)
+#   ./scripts/build.sh package_stop stop it and the local database
 #   ./scripts/build.sh run         ensure the local database, start the stack
 #   ./scripts/build.sh stop        stop the stack and the local database
 #   ./scripts/build.sh clean       remove out/
@@ -45,6 +48,13 @@ VERSION="${VERSION:-0.0.0}"
 # Hand-maintained and deliberately decoupled from the upstream tree; it names
 # our release tarball (Linger-<version>-for-kanlinux.tar.gz) and nothing else.
 LINGER_FOR_KANLINUX_VERSION="0.2.3"
+# The release tree the package verb builds and the package_run/package_stop
+# verbs drive; one definition so the three cannot drift apart.
+PACKAGE_TREE="${OUT_DIR}/package/Linger-${LINGER_FOR_KANLINUX_VERSION}-for-kanlinux"
+# PIDs and the owner account the package launcher writes. The launcher honors
+# LINGER_STATE_DIR; default one place under .linger-runtime/ so tests never
+# touch the image's XDG state.
+PACKAGE_STATE_DIR="${LINGER_STATE_DIR:-${PROJECT_ROOT}/.linger-runtime/package}"
 
 # Host toolchain pins (see CONTRIBUTING.md / .node-version / apps/*/go.mod).
 NODE_MIN="26.5.0"
@@ -690,9 +700,9 @@ stage_llama_runtime() {
 }
 
 package_release() {
-    local pkg_parent="${OUT_DIR}/package"
-    local pkg_name="Linger-${LINGER_FOR_KANLINUX_VERSION}-for-kanlinux"
-    local pkg_tree="${pkg_parent}/${pkg_name}"
+    local pkg_parent="${PACKAGE_TREE%/*}"
+    local pkg_name="${PACKAGE_TREE##*/}"
+    local pkg_tree="${PACKAGE_TREE}"
     local computer_release="${PROJECT_ROOT}/.linger-runtime/computer-release"
 
     [ -x "${RELEASE_PATH}/bin/teamhub" ] \
@@ -997,6 +1007,101 @@ stop_local_database() {
     pg_ctl -D "${pgdata}" stop
 }
 
+# package_run starts the release tree the way the image will: its relocatable
+# launcher (own migrate, owner account, teamhub, Node Services, Web) against
+# the database TEAMHUB_DATABASE_URL names. package_stop tears it down. The
+# development-tree run/stop verbs are deliberately untouched.
+package_run() {
+    [ -x "${PACKAGE_TREE}/linger" ] \
+        || die "no release package at ${PACKAGE_TREE}; run scripts/build.sh package first"
+    load_env "${PROJECT_ROOT}/scripts/local-defaults.env"
+    load_env "${PROJECT_ROOT}/.env"
+    ensure_database
+
+    local pid_file="${PACKAGE_STATE_DIR}/stack.pids"
+    if [ -f "${pid_file}" ]; then
+        local name pid stale=0
+        while read -r name pid; do
+            [ -n "${pid:-}" ] || continue
+            if kill -0 "${pid}" 2>/dev/null; then
+                die "package stack already running (${name} ${pid}); run scripts/build.sh package_stop first"
+            fi
+            stale=1
+        done < "${pid_file}"
+        [ "${stale}" = "1" ] && rm -f "${pid_file}"
+    fi
+
+    mkdir -p "${PACKAGE_STATE_DIR}"
+    export LINGER_STATE_DIR="${PACKAGE_STATE_DIR}"
+    log "package: starting ${PACKAGE_TREE}/linger (state in ${PACKAGE_STATE_DIR})"
+    "${PACKAGE_TREE}/linger" &
+    local linger_pid=$!
+    wait "${linger_pid}"
+}
+
+# package_stop stops the stack package_run started: SIGTERM every PID the
+# launcher recorded, wait, SIGKILL stragglers, remove the pid file, then stop
+# the local database. Only PIDs whose command still runs this package tree
+# take the fall, so a reused PID cannot.
+package_stop() {
+    load_env "${PROJECT_ROOT}/scripts/local-defaults.env"
+    load_env "${PROJECT_ROOT}/.env"
+    local pid_file="${PACKAGE_STATE_DIR}/stack.pids"
+    if [ ! -f "${pid_file}" ]; then
+        log "no running package stack recorded in ${pid_file}"
+        stop_local_database
+        return 0
+    fi
+    local name pid cmd entry i pending
+    local victims=()
+    while read -r name pid; do
+        [ -n "${pid:-}" ] || continue
+        cmd="$(ps -p "${pid}" -o args= 2>/dev/null || true)"
+        if [ -z "${cmd}" ]; then
+            log "package: ${name} (${pid}) already exited"
+            continue
+        fi
+        case "${cmd}" in
+            *"${PACKAGE_TREE}"*)
+                victims+=("${name} ${pid}")
+                ;;
+            *)
+                log "package: pid ${pid} no longer runs ${name}; skipping"
+                ;;
+        esac
+    done < "${pid_file}"
+    if [ ${#victims[@]} -eq 0 ]; then
+        rm -f "${pid_file}"
+        log "package stack stopped"
+        stop_local_database
+        return 0
+    fi
+    for entry in "${victims[@]}"; do
+        kill "${entry##* }" 2>/dev/null || true
+    done
+    for ((i = 0; i < 50; i += 1)); do
+        pending=0
+        for entry in "${victims[@]}"; do
+            if kill -0 "${entry##* }" 2>/dev/null; then
+                pending=1
+            fi
+        done
+        if [ "${pending}" -eq 0 ]; then
+            break
+        fi
+        sleep 0.1
+    done
+    for entry in "${victims[@]}"; do
+        if kill -0 "${entry##* }" 2>/dev/null; then
+            log "package: ${entry%% *} (${entry##* }) ignored SIGTERM; sending SIGKILL"
+            kill -KILL "${entry##* }" 2>/dev/null || true
+        fi
+    done
+    rm -f "${pid_file}"
+    log "package stack stopped"
+    stop_local_database
+}
+
 # ---------------------------------------------------------------------------
 # usage
 # ---------------------------------------------------------------------------
@@ -1010,6 +1115,9 @@ Usage: scripts/build.sh <verb>
   build       preflight + pnpm install + compile + Computer release + out/linger/
   package     build the relocatable release tree
               out/package/Linger-<version>-for-kanlinux and its tarball
+  package_run ensure the local database, then start that release tree
+              (its relocatable linger launcher, state in .linger-runtime/package)
+  package_stop stop the release tree package_run started and the local database
   run         ensure the local database, then start the out/linger stack
   stop        stop the stack run started and the local database
   clean       remove out/
@@ -1039,6 +1147,8 @@ Examples:
   ./scripts/build.sh preflight
   ./scripts/build.sh build
   ./scripts/build.sh package
+  ./scripts/build.sh package_run
+  ./scripts/build.sh package_stop
   ./scripts/build.sh run
   ./scripts/build.sh stop
   ./scripts/build.sh clean
@@ -1069,6 +1179,12 @@ case "$1" in
         ;;
     package)
         package_release
+        ;;
+    package_run)
+        package_run
+        ;;
+    package_stop)
+        package_stop
         ;;
     run)
         run_stack
