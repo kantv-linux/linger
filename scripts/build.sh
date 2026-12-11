@@ -470,6 +470,14 @@ if [ -z "${TEAMHUB_LOCAL_IDENTITY_KEY:-}" ]; then
 fi
 export TEAMHUB_LOCAL_IDENTITY_KEY
 
+# The desktop/dock icon starts this with no shell environment of its own: the
+# deployment's database address lives in config/linger.env, which the image
+# bake writes. Say so rather than letting migrate fail on the missing value.
+if [ -z "${TEAMHUB_DATABASE_URL:-}" ]; then
+    echo "[linger] TEAMHUB_DATABASE_URL is not set; write it to ${TREE_DIR}/config/linger.env" >&2
+    exit 1
+fi
+
 log "migrating the TeamHub database"
 "${TREE_DIR}/bin/migrate"
 
@@ -611,7 +619,7 @@ else
         sleep 0.5
     done
     if [ "${up}" != "1" ]; then
-        log "stack did not answer /healthz; opening ${URL} anyway"
+        log "stack did not answer /healthz; why is in ${STATE_DIR}/browser-launcher.log. Opening ${URL} anyway"
     fi
 fi
 
