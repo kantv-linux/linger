@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Prepare this release tree to run on a machine: write the deployment config
-# the launcher reads and check the database it points at. The image bake does
-# the same for /opt/linger; this is that step for a tree copied in by hand.
+# Prepare this release tree to run on a machine — the image bake's setup step,
+# for a tree copied in by hand: write the deployment config the launcher
+# reads, stand up the PostgreSQL it names when that machine has none, and put
+# the desktop icon and the linger command in place. Afterwards the desktop
+# icon, or ./linger-browser-launcher.sh from a shell, starts the stack.
 #   ./deploy.sh --database-url postgres://user:pass@host:5432/dbname
 set -euo pipefail
 
@@ -38,32 +40,70 @@ fi
 
 command -v node >/dev/null 2>&1 || die "node is not on PATH; the stack needs Node.js"
 
-# Reach the database before the launcher does, so the answer is ours and not
-# migrate's. Its host and port are the caller's own PostgreSQL to run.
-read -r db_host db_port < <(node -e '
-let host = "", port = "5432";
-try {
-  const u = new URL(process.argv[1]);
-  host = u.hostname;
-  port = u.port || "5432";
-} catch {}
-console.log(host, port);
-' "${database_url}")
-if [ -z "${db_host}" ]; then
-    die "config/linger.env carries no TEAMHUB_DATABASE_URL; write one there"
-fi
-if node -e '
-const net = require("node:net");
-const socket = net.connect({ host: process.argv[1], port: Number(process.argv[2]) });
-socket.setTimeout(3000);
-socket.on("connect", () => { socket.end(); process.exit(0); });
-socket.on("error", () => process.exit(1));
-socket.on("timeout", () => process.exit(1));
-' "${db_host}" "${db_port}"; then
-    log "reached PostgreSQL at ${db_host}:${db_port}"
-else
-    die "cannot reach PostgreSQL at ${db_host}:${db_port}; start PostgreSQL 17 with pgvector there, or fix the database URL"
-fi
+# Stand up the database before the launcher does, so a clean machine gets one
+# rather than migrate's connection error. A host that is not this machine is
+# the caller's own PostgreSQL to run.
+ensure_database() {
+    local url="${database_url}"
+    local db_user db_password db_name db_host db_port redacted
+    db_user="$(U="${url}" node -p "decodeURIComponent(new URL(process.env.U).username)")"
+    db_password="$(U="${url}" node -p "decodeURIComponent(new URL(process.env.U).password)")"
+    db_name="$(U="${url}" node -p "decodeURIComponent(new URL(process.env.U).pathname.slice(1))")"
+    db_host="$(U="${url}" node -p "new URL(process.env.U).hostname")"
+    db_port="$(U="${url}" node -p "new URL(process.env.U).port || '5432'")"
+    [ -n "${db_name}" ] || die "the database URL names no database"
+    redacted="postgres://${db_user}@${db_host}:${db_port}/${db_name}"
+
+    if PGCONNECT_TIMEOUT=5 psql "${url}" -w -tAc "SELECT 1" >/dev/null 2>&1; then
+        if [ "$(PGCONNECT_TIMEOUT=5 psql "${url}" -w -tAc \
+            "SELECT 1 FROM pg_extension WHERE extname='vector'")" = "1" ]; then
+            log "database: ${redacted} is ready"
+            return
+        fi
+        log "database: enabling pgvector on ${redacted}"
+        PGCONNECT_TIMEOUT=5 psql "${url}" -w -v ON_ERROR_STOP=1 \
+            -c "CREATE EXTENSION IF NOT EXISTS vector"
+        return
+    fi
+
+    case "${db_host}" in
+        localhost | 127.0.0.1 | ::1) ;;
+        *)
+            die "cannot reach ${redacted}; start that PostgreSQL or fix the database URL"
+            ;;
+    esac
+    for tool in initdb pg_ctl pg_isready psql; do
+        command -v "${tool}" >/dev/null 2>&1 \
+            || die "${tool} is not on PATH; install PostgreSQL 17 with pgvector"
+    done
+
+    local pgdata="${HOME}/.local/pgsql/data"
+    if [ ! -d "${pgdata}" ]; then
+        log "database: creating the local PostgreSQL cluster in ${pgdata}"
+        initdb -D "${pgdata}" --encoding=UTF8 --locale=C
+    fi
+    if ! pg_isready -h 127.0.0.1 -p "${db_port}" -q; then
+        log "database: starting PostgreSQL"
+        pg_ctl -D "${pgdata}" -l "${HOME}/.local/pgsql/server.log" start
+    fi
+
+    log "database: creating the role, database and pgvector extension"
+    psql -d postgres -v ON_ERROR_STOP=1 \
+        -v db_user="${db_user}" -v db_password="${db_password}" -v db_name="${db_name}" \
+        <<'SQL' \
+        || die "could not provision ${redacted}; another PostgreSQL may already use port ${db_port}"
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'db_user', :'db_password')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'db_user') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', :'db_name', :'db_user')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db_name') \gexec
+SQL
+    psql -d "${db_name}" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector"
+
+    PGCONNECT_TIMEOUT=5 psql "${url}" -w -tAc "SELECT 1" >/dev/null 2>&1 \
+        || die "database still unreachable at ${redacted}; see ${HOME}/.local/pgsql/server.log"
+    log "database: ${redacted} is ready"
+}
+ensure_database
 
 # The desktop/dock icon runs the browser launcher by absolute path, so a copy
 # of this tree keeps its own entry beside the user's other applications.

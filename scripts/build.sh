@@ -868,6 +868,7 @@ package_release() {
     replace_bundled_node_runtime "${pkg_tree}/computer-release"
     cp -a "${PROJECT_ROOT}/scripts/connect-local-computer.mjs" "${pkg_tree}/connect-local-computer.mjs"
     cp -a "${PROJECT_ROOT}/scripts/deploy.sh" "${pkg_tree}/deploy.sh"
+    chmod +x "${pkg_tree}/deploy.sh"
 
     printf '%s\n' "${VERSION}" > "${pkg_tree}/config/VERSION"
     cat > "${pkg_tree}/config/README.txt" <<EOF
