@@ -252,10 +252,10 @@ func TestWebOriginAllowed(t *testing.T) {
 		"http://192.168.1.5:3000": true,
 		// A browser that opens the local Web UI by loopback while
 		// WEB_PUBLIC_ORIGIN names this machine's other address.
-		"http://localhost:3000":    true,
-		"http://127.0.0.1:3000":    true,
-		"http://127.0.0.1:9999":    true,
-		"http://[::1]:3000":        true,
+		"http://localhost:3000": true,
+		"http://127.0.0.1:3000": true,
+		"http://127.0.0.1:9999": true,
+		"http://[::1]:3000":     true,
 		// Another machine of the same network, and another site.
 		"http://10.0.0.9:8080":         false,
 		"http://192.168.1.9:3000":      false,
