@@ -592,6 +592,9 @@ reconcile_native_messaging_hosts() {
 reconcile_native_messaging_hosts
 
 if (( purge == 1 )); then
+  # A workspace the Computer handed to an Agent seeds read-only Skill files,
+  # and rm cannot unlink a file inside a directory that is not writable.
+  chmod -R u+w "$data_root" 2>/dev/null || true
   rm -rf "$data_root"
   printf 'Uninstalled %s (%s) and purged its Local Computer data.\n' "$command_name" "$web_origin"
 else
