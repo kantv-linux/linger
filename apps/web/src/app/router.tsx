@@ -14,7 +14,7 @@ import { authenticationOperation } from "@/features/auth/authentication-operatio
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { authenticatedLoginDestination } from "@/features/auth/authentication-return-to";
-import { trySilentDesktopLocalSignIn } from "@/features/auth/desktop-local-account";
+import { trySilentLocalSignIn } from "@/features/auth/local-sign-in";
 import {
   anotherMeQueryOptions,
   clearTeamHubQueries,
@@ -93,9 +93,10 @@ export function createAppRoutes(
           try {
             loaded = await loadRoot();
           } catch (error) {
-            loaded = await recoverDesktopSessionOnAuthError(
+            loaded = await recoverLocalSessionOnAuthError(
               error,
               request.signal,
+              client,
               queryClient,
               loadRoot,
             );
@@ -198,9 +199,10 @@ export function createAppRoutes(
           try {
             await loadConnectComputer();
           } catch (error) {
-            await recoverDesktopSessionOnAuthError(
+            await recoverLocalSessionOnAuthError(
               error,
               request.signal,
+              client,
               queryClient,
               loadConnectComputer,
             );
@@ -371,9 +373,10 @@ export function createAppRoutes(
           try {
             await loadShell();
           } catch (error) {
-            await recoverDesktopSessionOnAuthError(
+            await recoverLocalSessionOnAuthError(
               error,
               request.signal,
+              client,
               queryClient,
               async () => {
                 void queryClient.prefetchQuery(
@@ -864,9 +867,10 @@ export function InitialAppLoading() {
   );
 }
 
-async function recoverDesktopSessionOnAuthError<T>(
+async function recoverLocalSessionOnAuthError<T>(
   error: unknown,
   signal: AbortSignal,
+  client: TeamHubClient,
   queryClient: QueryClient,
   retry: () => Promise<T>,
 ): Promise<T> {
@@ -874,7 +878,7 @@ async function recoverDesktopSessionOnAuthError<T>(
   if (!(error instanceof TeamHubError && error.status === 401)) {
     throw error;
   }
-  const recovered = await trySilentDesktopLocalSignIn();
+  const recovered = await trySilentLocalSignIn(client);
   signal.throwIfAborted();
   if (!recovered) {
     throw error;

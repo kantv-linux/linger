@@ -150,6 +150,9 @@ describe("TeamHub routes", () => {
     runtime.server.on("GET", "/v0/session", () =>
       teamHubErrorResponse(401, "UNAUTHENTICATED", "Sign in to continue."),
     );
+    runtime.server.on("POST", "/v0/local/loopback-session", () =>
+      teamHubErrorResponse(404, "NOT_FOUND", "not a local installation"),
+    );
     const queryClient = testQueryClient();
     const router = createMemoryRouter(createAppRoutes(queryClient, runtime), {
       initialEntries: ["/"],
