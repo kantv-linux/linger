@@ -37,6 +37,12 @@ export declare function statePaths(stateDir: string): {
 export declare function resolveTreeDir(): string;
 export declare function llamaServerBinary(env?: NodeJS.ProcessEnv): string;
 export declare function isHealthy(origin: string): Promise<boolean>;
+export declare function readServedModel(
+  origin: string,
+): Promise<
+  | { contextWindow: number | undefined; modelPath: string | undefined }
+  | undefined
+>;
 export declare function readServedContext(
   origin: string,
 ): Promise<number | undefined>;

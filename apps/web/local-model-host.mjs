@@ -328,6 +328,31 @@ export async function isHealthy(origin) {
 }
 
 /**
+ * What a llama-server on `origin` is serving: the .gguf it loaded and the
+ * context window it reports. `undefined` when it does not answer.
+ */
+export async function readServedModel(origin) {
+  try {
+    const response = await fetch(`${origin}/props`, {
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) return undefined;
+    const body = await response.json();
+    const contextWindow = body?.default_generation_settings?.n_ctx;
+    return {
+      contextWindow:
+        Number.isInteger(contextWindow) && contextWindow > 0
+          ? contextWindow
+          : undefined,
+      modelPath:
+        typeof body?.model_path === "string" ? body.model_path : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The served context window, read the way the Computer's BYOK probe reads it
  * (`meta.n_ctx` on a listed model) so the model source is wired to what the
  * endpoint really serves. `/props` is the fallback for builds that report it
@@ -349,17 +374,7 @@ export async function readServedContext(origin) {
   } catch {
     // Fall through to /props.
   }
-  try {
-    const response = await fetch(`${origin}/props`, {
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!response.ok) return undefined;
-    const body = await response.json();
-    const value = body?.default_generation_settings?.n_ctx;
-    return Number.isInteger(value) && value > 0 ? value : undefined;
-  } catch {
-    return undefined;
-  }
+  return (await readServedModel(origin))?.contextWindow;
 }
 
 function sleep(ms) {
@@ -368,7 +383,9 @@ function sleep(ms) {
 
 /**
  * Make sure a healthy llama-server serves `modelPath` and report its endpoint.
- * A server already serving the same model is reused; anything else is replaced.
+ * The stack's launcher and the Settings entry both call this: when one is
+ * already bringing this model up, the other waits for it instead of fighting it
+ * for the port, and a loser never stops the server that won.
  */
 export async function ensureLocalModelServer(options) {
   const {
@@ -393,25 +410,39 @@ export async function ensureLocalModelServer(options) {
   mkdirSync(stateDir, { recursive: true });
   const origin = `http://127.0.0.1:${port}`;
   const alias = modelAlias(modelPath);
-  const previous = readJson(statePath);
-  if (
-    previous?.modelPath === modelPath &&
-    previous?.enableGpu === enableGpu &&
-    previous?.port === port &&
-    isAlive(readPid(pidPath)) &&
-    (await isHealthy(origin))
-  ) {
-    return {
-      alias,
-      baseUrl: origin,
-      contextWindow: (await readServedContext(origin)) ?? undefined,
-      modelPath,
-      port,
+
+  // Something is already answering on this port: either the model wanted is
+  // up (done) or another model is (not this call's to replace — say so).
+  const already = await describeServedOrigin(origin, modelPath);
+  if (already) {
+    return served(origin, alias, modelPath, port, {
+      contextWindow: already.contextWindow,
       reused: true,
-    };
+    });
   }
 
-  stopRecorded(pidPath);
+  const previous = readJson(statePath);
+  const recorded = readPid(pidPath);
+  const sameWish =
+    previous?.modelPath === modelPath &&
+    previous?.enableGpu === enableGpu &&
+    previous?.port === port;
+
+  if (sameWish && isAlive(recorded)) {
+    // The other starter may still be loading this same model. Waiting for it
+    // is what keeps two calls from spawning two servers for one port.
+    const loading = await waitForServed(origin, modelPath);
+    if (loading) {
+      return served(origin, alias, modelPath, port, {
+        contextWindow: loading.contextWindow,
+        reused: true,
+      });
+    }
+    stopRecorded(pidPath);
+  } else if (isAlive(recorded)) {
+    stopRecorded(pidPath);
+  }
+
   const args = serverArgs(modelPath, port, { enableGpu, alias });
   // One arg per line so the stack's launcher can replay the exact same start.
   writeFileSync(argvPath, `${args.join("\n")}\n`, "utf8");
@@ -441,12 +472,25 @@ export async function ensureLocalModelServer(options) {
   } finally {
     closeSync(logFd);
   }
-  writeFileSync(pidPath, `${child.pid}\n`, "utf8");
+  // Record this process only when nothing live is recorded: a racer must not
+  // overwrite the pid of the server that won the port.
+  if (!isAlive(readPid(pidPath))) {
+    writeFileSync(pidPath, `${child.pid}\n`, "utf8");
+  }
 
   const deadline = Date.now() + HEALTH_TIMEOUT_MS;
   try {
     while (Date.now() < deadline) {
       if (child.signalCode !== null || child.exitCode !== null) {
+        // Another starter won the port while this one was spawning; the model
+        // being up is the outcome both asked for.
+        const winner = await describeServedOrigin(origin, modelPath);
+        if (winner) {
+          return served(origin, alias, modelPath, port, {
+            contextWindow: winner.contextWindow,
+            reused: true,
+          });
+        }
         throw new Error(
           describeServerFailure({
             logPath,
@@ -455,16 +499,13 @@ export async function ensureLocalModelServer(options) {
           }),
         );
       }
-      if (await isHealthy(origin)) {
+      const ready = await describeServedOrigin(origin, modelPath);
+      if (ready) {
         child.unref();
-        return {
-          alias,
-          baseUrl: origin,
-          contextWindow: (await readServedContext(origin)) ?? undefined,
-          modelPath,
-          port,
+        return served(origin, alias, modelPath, port, {
+          contextWindow: ready.contextWindow,
           reused: false,
-        };
+        });
       }
       await sleep(500);
     }
@@ -472,8 +513,71 @@ export async function ensureLocalModelServer(options) {
       `llama-server did not become healthy within ${HEALTH_TIMEOUT_MS / 1000}s at ${origin}; see ${logPath}`,
     );
   } catch (error) {
-    stopRecorded(pidPath);
+    // Only this call's own process and its own pid entry: a losing racer must
+    // not stop the server that won the port or its record of it.
+    stopChild(child);
+    if (child && readPid(pidPath) === child.pid) {
+      try {
+        unlinkSync(pidPath);
+      } catch {
+        // Already gone.
+      }
+    }
     throw error;
+  }
+}
+
+async function served(origin, alias, modelPath, port, options) {
+  return {
+    alias,
+    baseUrl: origin,
+    contextWindow:
+      options.contextWindow ?? (await readServedContext(origin)) ?? undefined,
+    modelPath,
+    port,
+    reused: options.reused,
+  };
+}
+
+async function waitForServed(origin, modelPath, timeoutMs = HEALTH_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const serving = await describeServedOrigin(origin, modelPath);
+    if (serving) return serving;
+    await sleep(500);
+  }
+  return undefined;
+}
+
+/**
+ * The server already on `origin`, when it serves the model asked for. A
+ * different model on that port is not a substitute: say so instead of wiring
+ * the model source at the wrong file.
+ */
+async function describeServedOrigin(origin, modelPath) {
+  if (!(await isHealthy(origin))) return undefined;
+  const servedModel = await readServedModel(origin);
+  const servedFile = servedModel?.modelPath?.split(/[\\/]/).pop();
+  const wantedFile = modelPath.split(/[\\/]/).pop();
+  if (servedFile && servedFile !== wantedFile) {
+    throw new Error(
+      `${origin} is already serving ${servedModel.modelPath}, not ${modelPath}`,
+    );
+  }
+  return { contextWindow: servedModel?.contextWindow };
+}
+
+function stopChild(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    // The server is its own process group (detached), so the group goes together.
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      // Already gone.
+    }
   }
 }
 
