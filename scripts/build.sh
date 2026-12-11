@@ -488,13 +488,99 @@ TEAMHUB_DOCUMENT_RUNTIME_URL="${TEAMHUB_DOCUMENT_RUNTIME_URL:-http://127.0.0.1:4
     node "${TREE_DIR}/web/static-host.mjs" &
 PIDS+=($!)
 
+# The bundled llama.cpp runtime starts only with a resolvable model: an
+# explicit LINGER_LLAMA_MODEL path (the user's own .gguf), else the single
+# llm/*.gguf beside this tree. No model = skip: the stack still runs and the
+# product's model flow supplies one later. A user's own running server (a
+# BYOK endpoint) is never spawned here — that is their process.
+LLAMA_PID=""
+LLAMA_MODEL="${LINGER_LLAMA_MODEL:-}"
+if [ -n "${LLAMA_MODEL}" ] && [ ! -f "${LLAMA_MODEL}" ]; then
+    log "LINGER_LLAMA_MODEL=${LLAMA_MODEL} is not a file; llama-server not started"
+    LLAMA_MODEL=""
+fi
+if [ -z "${LLAMA_MODEL}" ]; then
+    set -- "${TREE_DIR}/llm/"*.gguf
+    if [ -f "$1" ] && [ "$#" -eq 1 ]; then
+        LLAMA_MODEL="$1"
+    elif [ "$#" -gt 1 ]; then
+        log "llm/ holds $# .gguf files; keep exactly one or set LINGER_LLAMA_MODEL — llama-server not started"
+    fi
+fi
+if [ -n "${LLAMA_MODEL}" ]; then
+    log "starting llama-server with ${LLAMA_MODEL} on 127.0.0.1:${LINGER_LLAMA_PORT:-8125}"
+    "${TREE_DIR}/bin/llama-server" -m "${LLAMA_MODEL}" --host 127.0.0.1 \
+        --port "${LINGER_LLAMA_PORT:-8125}" >> "${STATE_DIR}/llama-server.log" 2>&1 &
+    LLAMA_PID=$!
+    PIDS+=("${LLAMA_PID}")
+else
+    log "no local model (llm/*.gguf or LINGER_LLAMA_MODEL); llama-server not started"
+fi
+
 mkdir -p "$(dirname "${PID_FILE}")"
-printf 'teamhub %s\nnode-services %s\nweb %s\nlinger %s\n' \
-    "${PIDS[0]}" "${PIDS[1]}" "${PIDS[2]}" "$$" > "${PID_FILE}"
+{
+    printf 'teamhub %s\nnode-services %s\nweb %s\n' "${PIDS[0]}" "${PIDS[1]}" "${PIDS[2]}"
+    if [ -n "${LLAMA_PID}" ]; then printf 'llama-server %s\n' "${LLAMA_PID}"; fi
+    printf 'linger %s\n' "$$"
+} > "${PID_FILE}"
 
 log "stack up (pids: ${PIDS[*]}); Ctrl-C to stop"
 wait
 LAUNCHER
+    chmod +x "${target}"
+}
+
+# The desktop/dock icon runs this by absolute path: start the stack if it is
+# not up (the tree's linger launcher owns the conditional llama-server), then
+# open the browser. Repeated runs only reopen the browser.
+write_browser_launcher() {
+    local target="$1"
+    log "package: writing browser launcher"
+    cat > "${target}" <<'BROWSER_LAUNCHER'
+#!/usr/bin/env bash
+# Open the Linger stack in the browser, starting it first if needed.
+# Built by scripts/build.sh package; the desktop/dock icon runs this by
+# absolute path (e.g. /opt/linger/linger-browser-launcher.sh).
+set -euo pipefail
+
+TREE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE_DIR="${LINGER_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/linger}"
+PID_FILE="${STATE_DIR}/stack.pids"
+PORT="${PORT:-3000}"
+URL="http://localhost:${PORT}/"
+
+stack_running() {
+    [ -f "${PID_FILE}" ] || return 1
+    local name pid
+    while read -r name pid; do
+        [ -n "${pid:-}" ] && kill -0 "${pid}" 2>/dev/null && return 0
+    done < "${PID_FILE}"
+    return 1
+}
+
+log() { printf '[linger-browser-launcher] %s\n' "$*"; }
+
+if stack_running; then
+    log "stack already up; opening ${URL}"
+else
+    mkdir -p "${STATE_DIR}"
+    log "starting the stack (state in ${STATE_DIR})"
+    setsid nohup "${TREE_DIR}/linger" >> "${STATE_DIR}/browser-launcher.log" 2>&1 < /dev/null &
+    up=0
+    for _ in $(seq 1 120); do
+        if curl -sf "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then
+            up=1
+            break
+        fi
+        sleep 0.5
+    done
+    if [ "${up}" != "1" ]; then
+        log "stack did not answer /healthz; opening ${URL} anyway"
+    fi
+fi
+
+xdg-open "${URL}" || log "could not open a browser; visit ${URL} yourself"
+BROWSER_LAUNCHER
     chmod +x "${target}"
 }
 
@@ -714,7 +800,7 @@ package_release() {
 
     log "package: assembling ${pkg_tree}"
     rm -rf "${pkg_parent}"
-    mkdir -p "${pkg_tree}/bin" "${pkg_tree}/web" "${pkg_tree}/config"
+    mkdir -p "${pkg_tree}/bin" "${pkg_tree}/web" "${pkg_tree}/config" "${pkg_tree}/llm"
 
     cp -a "${RELEASE_PATH}/bin/." "${pkg_tree}/bin/"
 
@@ -741,12 +827,19 @@ package_release() {
     cat > "${pkg_tree}/config/README.txt" <<EOF
 Linger ${VERSION} — release tree (scripts/build.sh package)
 
-  ./linger     start TeamHub + Node Services + Web (needs Node on PATH)
+  ./linger     start TeamHub + Node Services + Web (needs Node on PATH);
+               also starts the bundled llama-server when a model resolves
+               (LINGER_LLAMA_MODEL, else the single llm/*.gguf)
+  ./linger-browser-launcher.sh
+               desktop/dock entry: ./linger if the stack is down, then open
+               the browser at http://localhost:3000
   bin/         teamhub, migrate, account (stripped) and the bundled
                llama.cpp tools — llama-server (managed runtime), llama-cli,
                llama-completion, llama-bench, llama-mtmd-cli,
                llama-gguf-split — each with its non-system .so
                (\$ORIGIN RPATH; run with no library path)
+  llm/         model dir: place exactly one .gguf here to have ./linger run
+               it (models are never bundled; too big for the image)
   services/    Node Services bundles + production externals (no voice)
   web/         static Web bundle + bundled static host
   computer-release/  /install payload (daemon + computer tools; no pinned Node)
@@ -762,6 +855,13 @@ kan-linux install layout: copy this tree to /opt/linger and link
 /usr/local/bin/linger to /opt/linger/linger.
 EOF
     write_relocatable_launcher "${pkg_tree}/linger"
+    write_browser_launcher "${pkg_tree}/linger-browser-launcher.sh"
+    cat > "${pkg_tree}/llm/README.txt" <<EOF
+Place exactly one .gguf model here and ./linger starts llama-server with it.
+No model = no llama-server (the stack still runs); LINGER_LLAMA_MODEL=<path>
+points at a model kept elsewhere. Models are never bundled: too big for the
+image, and users may bring their own.
+EOF
 
     local tarball="${OUT_DIR}/${pkg_name}.tar.gz"
     log "package: tarball ${tarball}"
@@ -1131,13 +1231,18 @@ Development tree (out/linger/):
   config/         VERSION and notes
 
 Release tree (out/package/Linger-<version>-for-kanlinux, built by package):
-  linger          relocatable launcher (system Node, voice-free roles)
+  linger          relocatable launcher (system Node, voice-free roles;
+                  starts the bundled llama-server when a model resolves)
+  linger-browser-launcher.sh
+                  desktop/dock entry: start the stack if needed, open the
+                  browser at http://localhost:3000
   bin/            stripped teamhub, migrate, account + the bundled llama.cpp
                   tools (llama-server, llama-cli, llama-completion,
                   llama-bench, llama-mtmd-cli, llama-gguf-split with their
                   non-system .so, \$ORIGIN RPATH,
                   staged from the ggml-hexagon x86-64 build — see
                   KAN_GGMLHEXAGON_PATH / KAN_GGMLHEXAGON_BIN / KAN_VULKAN_LIB)
+  llm/            model dir: place exactly one .gguf here to run it
   services/       Node Services bundles + production externals (no voice)
   web/            static Web bundle + bundled static host
   computer-release/   /install payload for Connect-your-computer
