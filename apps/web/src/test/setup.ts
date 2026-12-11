@@ -105,12 +105,25 @@ const initialHeadNodes =
   typeof document === "undefined" ? [] : [...document.head.childNodes];
 const initialUrl = typeof window === "undefined" ? "" : window.location.href;
 
+// Own properties a test adds to the shared window (window.lingerDesktop and
+// the like) reach every later file in this worker, and vi.unstubGlobals only
+// undoes vi.stubGlobal. Capture the window's own keys once per worker and drop
+// any a test added, the way restoreGlobalProperties does for defined ones.
+const initialWindowKeys = ((
+  globalThis as { __lingerInitialWindowKeys?: Set<PropertyKey> }
+).__lingerInitialWindowKeys ??= new Set(
+  typeof window === "undefined" ? [] : Reflect.ownKeys(window),
+));
+
 function resetDocumentGlobals() {
   if (typeof document === "undefined") return;
   // A test may stub storage with a plain object; vi.stubGlobal restores the
   // real one afterwards, which that test never wrote to.
   for (const storage of [localStorage, sessionStorage]) {
     if (storage instanceof Storage) storage.clear();
+  }
+  for (const key of Reflect.ownKeys(window)) {
+    if (!initialWindowKeys.has(key)) Reflect.deleteProperty(window, key);
   }
   document.body.replaceChildren();
   for (const attribute of [...document.body.attributes]) {
