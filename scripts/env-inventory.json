@@ -45,6 +45,16 @@
         "WEB_ALLOWED_DEV_HOSTS"
       ]
     },
+    "local-model": {
+      "owner": "code-default",
+      "description": "Where the web static host and its local-model runtime find the bundled llama-server, which port it serves, and where its launch state lives. Code defaults resolve the release tree's bin/llama-server, port 8125 and the stack state directory, so it is not listed in .env.example; the stack's launcher exports the state directory it chose.",
+      "names": [
+        "LINGER_LLAMA_BIN",
+        "LINGER_LLAMA_MODEL",
+        "LINGER_LLAMA_PORT",
+        "LINGER_STATE_DIR"
+      ]
+    },
     "teamhub-tools": {
       "owner": "out-of-env",
       "description": "Input parameters of the TeamHub operations and test CLIs (apps/teamhub/cmd/*), passed by the caller on the command line or in scripts; not part of .env.",

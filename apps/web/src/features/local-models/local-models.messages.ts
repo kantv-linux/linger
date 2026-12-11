@@ -109,18 +109,31 @@ export const localModelsMessages = defineMessages("localModels", {
   featuredHuggingFace: "Hugging Face",
   featuredNotInCatalog:
     "Not in this computer's catalog yet. Update Linger to get it.",
-  // The gemma4-e2b download prompt above the BYOK form: models are never
-  // bundled with the image, so the first run points the user at one.
+  // The Local model tab's download prompt: the operating system never bundles
+  // models, so a first run points the user at one — or at a file they have.
   localModelPromptRegion: "Local model: gemma4-e2b",
   localModelPromptTitle: "Run gemma4-e2b on this computer",
   localModelPromptBody:
-    "A 4.8 GB Q4_0 model file, never bundled with the image. Download it once and keep it beside the linger launcher, or point the stack at a model file of your own.",
+    "A 4.8 GB Q4_0 model file, never bundled with the operating system. Download it once anywhere on this computer, or use a model file of your own below.",
   localModelPromptDownload: "Download from Hugging Face",
-  localModelPromptMirror: "Download from the China mirror",
-  localModelPromptPlacement:
-    "Save it as llm/gemma-4-E4B_q4_0-it.gguf in the folder the linger launcher sits in — keep exactly one .gguf in llm/ — or set LINGER_LLAMA_MODEL to any .gguf of your own. The stack starts its own llama-server for it.",
-  localModelPromptEndpoint:
-    'Then, on the BYOK tab, point the form at that server: base URL http://127.0.0.1:8125/v1, endpoint /chat/completions, model id "gemma4-e2b".',
+  localModelPromptMirror: "Download from the Hugging Face China mirror",
+  // The entry beside the download links: a .gguf already on this computer is
+  // started and wired in one step, so nothing is placed or configured by hand.
+  localModelFileTitle: "Or run a model file already on this computer",
+  localModelFilePathPlaceholder: "/home/you/models/your-model.gguf",
+  localModelFileUse: "Use this model",
+  localModelFileGpu: "Use GPU (Vulkan)",
+  localModelFileGpuHint: "Off runs on the CPU, which works everywhere.",
+  localModelFileStarting: "Starting llama-server…",
+  localModelFileServing:
+    "{model} is running on this computer and your Agents use it now.",
+  localModelFileHost:
+    "{cpu} · {count} logical CPUs · {memory} of memory · GPU: {gpus}",
+  localModelFileHostNoGpu:
+    "{cpu} · {count} logical CPUs · {memory} of memory · no GPU",
+  localModelFileHostUnavailable: "This computer's hardware could not be read.",
+  localModelFileTooSlow:
+    "This computer is too slow for CPU-only inference: {reason}. Turn on GPU, or use a stronger machine.",
   recommended: "Recommended",
   selectedModel: "Selected",
   sectionMyModels: "My Models",

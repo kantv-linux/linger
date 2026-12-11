@@ -3,22 +3,29 @@ import { LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { Icon } from "@/components/ui/icon";
 import { useT } from "@/i18n/use-translation";
 
+import { LocalModelFileEntry } from "./local-model-file-entry";
 import { localModelsMessages as m } from "./local-models.messages";
+import type { ModelSourceSwitcher } from "./model-source-panel";
 
 const REPO = "google/gemma-4-E4B-it-qat-q4_0-gguf";
 const FILE = "gemma-4-E4B_q4_0-it.gguf";
 
-/** The Q4_0 gemma4-e2b weights, and the China mirror of the same file. */
+/** The Q4_0 gemma4-e2b weights, and the Hugging Face China mirror of the same file. */
 export const gemma4E2BDownloadUrl = `https://huggingface.co/${REPO}/resolve/main/${FILE}`;
 export const gemma4E2BMirrorDownloadUrl = `https://hf-mirror.com/${REPO}/resolve/main/${FILE}`;
 
 /**
- * The model page's download prompt for the local gemma4-e2b model. Models are
- * never bundled with the image, so a first run needs one fetched: this points
- * at the Q4_0 weights and at where the release tree's launcher picks a model
- * file up, including one of the user's own.
+ * The Local model tab's first card. The operating system never bundles models,
+ * so a first run needs one: either the Q4_0 weights this points at, or a .gguf
+ * the user already has — which the entry below starts and wires in one step.
  */
-export function LocalModelDownloadPrompt() {
+export function LocalModelDownloadPrompt({
+  disabled = false,
+  switcher,
+}: {
+  disabled?: boolean;
+  switcher: ModelSourceSwitcher;
+}) {
   const t = useT();
   return (
     <section
@@ -46,12 +53,7 @@ export function LocalModelDownloadPrompt() {
             label={t(m.localModelPromptMirror)}
           />
         </div>
-        <p className="text-xs text-muted-foreground">
-          {t(m.localModelPromptPlacement)}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {t(m.localModelPromptEndpoint)}
-        </p>
+        <LocalModelFileEntry disabled={disabled} switcher={switcher} />
       </div>
     </section>
   );

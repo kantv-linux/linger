@@ -865,7 +865,7 @@ function ComputerModels({
         </>
       ) : view ? (
         <>
-          <LocalModelDownloadPrompt />
+          <LocalModelDownloadPrompt disabled={offline} switcher={switcher} />
           <LocalModelsKitUpdateBanner
             computerId={computerId}
             offline={offline}

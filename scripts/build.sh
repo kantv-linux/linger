@@ -440,6 +440,8 @@ load_env "${TREE_DIR}/config/linger.env"
 
 STATE_DIR="${LINGER_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/linger}"
 mkdir -p "${STATE_DIR}"
+# The web host and local-model-host.mjs keep the llama-server state here too.
+export LINGER_STATE_DIR="${STATE_DIR}"
 PID_FILE="${STATE_DIR}/stack.pids"
 PIDS=()
 cleanup() {
@@ -513,33 +515,19 @@ TEAMHUB_DOCUMENT_RUNTIME_URL="${TEAMHUB_DOCUMENT_RUNTIME_URL:-http://127.0.0.1:4
     node "${TREE_DIR}/web/static-host.mjs" &
 PIDS+=($!)
 
-# The bundled llama.cpp runtime starts only with a resolvable model: an
-# explicit LINGER_LLAMA_MODEL path (the user's own .gguf), else the single
-# llm/*.gguf beside this tree. No model = skip: the stack still runs and the
-# product's model flow supplies one later. A user's own running server (a
-# BYOK endpoint) is never spawned here — that is their process.
+# The bundled llama.cpp runtime starts only with a resolvable model: the one
+# Settings › Models last chose, an explicit LINGER_LLAMA_MODEL path (the user's
+# own .gguf), else the single llm/*.gguf beside this tree. The local-model
+# runtime owns the model file and the launch settings, so the stack at boot and
+# the Settings entry start the same server. No model = skip: the stack still
+# runs and the product's model flow supplies one later. A user's own running
+# server (a BYOK endpoint) is never spawned here — that is their process.
 LLAMA_PID=""
-LLAMA_MODEL="${LINGER_LLAMA_MODEL:-}"
-if [ -n "${LLAMA_MODEL}" ] && [ ! -f "${LLAMA_MODEL}" ]; then
-    log "LINGER_LLAMA_MODEL=${LLAMA_MODEL} is not a file; llama-server not started"
-    LLAMA_MODEL=""
-fi
-if [ -z "${LLAMA_MODEL}" ]; then
-    set -- "${TREE_DIR}/llm/"*.gguf
-    if [ -f "$1" ] && [ "$#" -eq 1 ]; then
-        LLAMA_MODEL="$1"
-    elif [ "$#" -gt 1 ]; then
-        log "llm/ holds $# .gguf files; keep exactly one or set LINGER_LLAMA_MODEL — llama-server not started"
-    fi
-fi
-if [ -n "${LLAMA_MODEL}" ]; then
-    log "starting llama-server with ${LLAMA_MODEL} on 127.0.0.1:${LINGER_LLAMA_PORT:-8125}"
-    "${TREE_DIR}/bin/llama-server" -m "${LLAMA_MODEL}" --host 127.0.0.1 \
-        --port "${LINGER_LLAMA_PORT:-8125}" >> "${STATE_DIR}/llama-server.log" 2>&1 &
-    LLAMA_PID=$!
-    PIDS+=("${LLAMA_PID}")
+if node "${TREE_DIR}/web/local-model-host-cli.mjs" ensure; then
+    LLAMA_PID="$(cat "${STATE_DIR}/llama-server.pid" 2>/dev/null || true)"
+    if [ -n "${LLAMA_PID}" ]; then PIDS+=("${LLAMA_PID}"); fi
 else
-    log "no local model (llm/*.gguf or LINGER_LLAMA_MODEL); llama-server not started"
+    log "llama-server did not start; see ${STATE_DIR}/llama-server.log"
 fi
 
 # Connect this machine's Local Computer: install it from computer-release/,
@@ -858,6 +846,9 @@ package_release() {
         --format=esm --target=node26 \
         --outfile="${pkg_tree}/web/static-host.mjs" \
         "${PROJECT_ROOT}/apps/web/static-host.mjs"
+    # The launcher starts llama-server through this runtime, unbundled.
+    cp -a "${PROJECT_ROOT}/apps/web/local-model-host.mjs" "${pkg_tree}/web/local-model-host.mjs"
+    cp -a "${PROJECT_ROOT}/apps/web/local-model-host-cli.mjs" "${pkg_tree}/web/local-model-host-cli.mjs"
 
     log "package: Node Services runtime (bundles + pruned externals)"
     node "${PROJECT_ROOT}/scripts/package-runtime.mjs" \
@@ -879,10 +870,10 @@ Linger ${VERSION} — release tree (scripts/build.sh package)
                PostgreSQL it names is reachable. The image bake does this for
                /opt/linger; run it once for a tree copied in by hand.
   ./linger     start TeamHub + Node Services + Web (needs Node on PATH);
-               also starts the bundled llama-server when a model resolves
-               (LINGER_LLAMA_MODEL, else the single llm/*.gguf), and installs,
-               pairs, and starts this machine's Local Computer (see
-               connect-local-computer.mjs)
+               also starts the bundled llama-server on the model Settings ›
+               Models chose (else LINGER_LLAMA_MODEL, else the single
+               llm/*.gguf), and installs, pairs, and starts this machine's
+               Local Computer (see connect-local-computer.mjs)
   ./linger-browser-launcher.sh
                desktop/dock entry: ./linger if the stack is down, then open
                the browser at http://localhost:3000
@@ -896,7 +887,8 @@ Linger ${VERSION} — release tree (scripts/build.sh package)
                llama-gguf-split — each with its non-system .so
                (\$ORIGIN RPATH; run with no library path)
   llm/         model dir: place exactly one .gguf here to have ./linger run
-               it (models are never bundled; too big for the image)
+               it, or point Settings › Models at one anywhere on this machine
+               (models are never bundled; too big for the image)
   services/    Node Services bundles + production externals (no voice)
   web/         static Web bundle + bundled static host
   computer-release/  /install payload (daemon + computer tools; no pinned Node)
@@ -917,10 +909,11 @@ EOF
     write_relocatable_launcher "${pkg_tree}/linger"
     write_browser_launcher "${pkg_tree}/linger-browser-launcher.sh"
     cat > "${pkg_tree}/llm/README.txt" <<EOF
-Place exactly one .gguf model here and ./linger starts llama-server with it.
-No model = no llama-server (the stack still runs); LINGER_LLAMA_MODEL=<path>
-points at a model kept elsewhere. Models are never bundled: too big for the
-image, and users may bring their own.
+Place exactly one .gguf model here and ./linger starts llama-server with it,
+or point Settings › Models at a .gguf anywhere on this machine — that is the
+usual way in. No model = no llama-server (the stack still runs);
+LINGER_LLAMA_MODEL=<path> points at one and overrides both. Models are never
+bundled: too big for the image, and users may bring their own.
 EOF
 
     # Compliance: the release carries Linger's LICENSE/NOTICE verbatim plus the
@@ -1313,7 +1306,8 @@ Release tree (out/package/Linger-<version>-for-kanlinux, built by package):
                   non-system .so, \$ORIGIN RPATH,
                   staged from the ggml-hexagon x86-64 build — see
                   KAN_GGMLHEXAGON_PATH / KAN_GGMLHEXAGON_BIN / KAN_VULKAN_LIB)
-  llm/            model dir: place exactly one .gguf here to run it
+  llm/            model dir: place exactly one .gguf here to run it, or point
+                  Settings › Models at one anywhere on this machine
   services/       Node Services bundles + production externals (no voice)
   web/            static Web bundle + bundled static host
   computer-release/   /install payload for Connect-your-computer
