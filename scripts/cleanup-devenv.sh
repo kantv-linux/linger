@@ -60,6 +60,13 @@ if (( yes == 0 )); then
     esac
 fi
 
+# Stop the cluster before its files go away: a postmaster whose data
+# directory is deleted keeps answering on the port and then fails every query.
+if [ -d "${HOME}/.local/pgsql/data" ] && command -v pg_ctl >/dev/null 2>&1; then
+    printf '[cleanup] stopping PostgreSQL\n'
+    pg_ctl -D "${HOME}/.local/pgsql/data" stop -m immediate >/dev/null 2>&1 || true
+fi
+
 for target in "${found[@]}"; do
     # A workspace the Computer handed to an Agent seeds read-only Skill files,
     # and rm cannot unlink a file inside a directory that is not writable.

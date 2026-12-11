@@ -72,7 +72,7 @@ ensure_database() {
             die "cannot reach ${redacted}; start that PostgreSQL or fix the database URL"
             ;;
     esac
-    for tool in initdb pg_ctl pg_isready psql; do
+    for tool in initdb pg_ctl psql; do
         command -v "${tool}" >/dev/null 2>&1 \
             || die "${tool} is not on PATH; install PostgreSQL 17 with pgvector"
     done
@@ -82,9 +82,13 @@ ensure_database() {
         log "database: creating the local PostgreSQL cluster in ${pgdata}"
         initdb -D "${pgdata}" --encoding=UTF8 --locale=C
     fi
-    if ! pg_isready -h 127.0.0.1 -p "${db_port}" -q; then
+    # Start this cluster when it is not up — not when the port merely answers:
+    # a postmaster whose data directory is gone still does, and then fails
+    # every query. Anything else holding the port makes pg_ctl say so.
+    if ! pg_ctl -D "${pgdata}" status >/dev/null 2>&1; then
         log "database: starting PostgreSQL"
-        pg_ctl -D "${pgdata}" -l "${HOME}/.local/pgsql/server.log" start
+        pg_ctl -D "${pgdata}" -l "${HOME}/.local/pgsql/server.log" start \
+            || die "could not start PostgreSQL on port ${db_port}; another server may already use it"
     fi
 
     log "database: creating the role, database and pgvector extension"
