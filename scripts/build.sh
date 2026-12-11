@@ -453,6 +453,23 @@ trap cleanup EXIT INT TERM
 
 log() { printf '[linger] %s\n' "$*"; }
 
+# One per-installation identity key: marks this stack as a local installation,
+# which keeps Sessions signed in and lets the browser on this computer sign in
+# as the owner without the owner's password. Written once, so it stays this
+# installation's across restarts; an explicit TEAMHUB_LOCAL_IDENTITY_KEY wins.
+if [ -z "${TEAMHUB_LOCAL_IDENTITY_KEY:-}" ]; then
+    KEY_FILE="${STATE_DIR}/local-identity.key"
+    if [ -s "${KEY_FILE}" ]; then
+        TEAMHUB_LOCAL_IDENTITY_KEY="$(cat "${KEY_FILE}")"
+    else
+        TEAMHUB_LOCAL_IDENTITY_KEY="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64"))')"
+        printf '%s' "${TEAMHUB_LOCAL_IDENTITY_KEY}" > "${KEY_FILE}"
+        chmod 600 "${KEY_FILE}"
+        log "local installation identity written to ${KEY_FILE}"
+    fi
+fi
+export TEAMHUB_LOCAL_IDENTITY_KEY
+
 log "migrating the TeamHub database"
 "${TREE_DIR}/bin/migrate"
 

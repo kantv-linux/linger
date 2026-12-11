@@ -84,6 +84,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v0/local/loopback-session": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create a Session for the local installation's owner account from the browser on this computer.
+     * @description Answers only on a local installation that has TEAMHUB_LOCAL_IDENTITY_KEY, for a request whose resolved client address is loopback and whose Origin is one of this server's allowed web origins; anywhere else it is 404. The browser on this computer never sees the owner's password: the Web app calls this when it finds no Session and signs in as the owner. The resolved client address is the forwarded client when the peer is a trusted proxy, so a request through the local Web proxy counts as the browser that made it, while a browser on another machine of the same network does not. The Origin check rejects a page of another site that a DNS-rebinding attack pointed at this port.
+     */
+    post: operations["createLocalLoopbackSession"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v0/session": {
     parameters: {
       query?: never;
@@ -10271,6 +10291,30 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthenticated"];
       404: components["responses"]["NotFound"];
+    };
+  };
+  createLocalLoopbackSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Authenticated. The HttpOnly Session cookie is set in Set-Cookie. */
+      200: {
+        headers: {
+          /** @description Secure, HttpOnly, SameSite Session cookie; Secure may be disabled only locally. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Session"];
+        };
+      };
+      404: components["responses"]["NotFound"];
+      500: components["responses"]["InternalError"];
     };
   };
   getSession: {
