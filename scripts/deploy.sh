@@ -9,6 +9,7 @@ set -euo pipefail
 
 TREE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="${TREE_DIR}/config/linger.env"
+web_origin="${WEB_PUBLIC_ORIGIN:-${LINGER_WEB_URL:-http://localhost:3000}}"
 
 log() { printf '[deploy] %s\n' "$*"; }
 die() { printf '[deploy] %s\n' "$*" >&2; exit 1; }
@@ -32,9 +33,21 @@ if [ -f "${CONFIG}" ]; then
 else
     [ -n "${database_url}" ] || die "give the database with --database-url or TEAMHUB_DATABASE_URL (PostgreSQL 17 with pgvector)"
     mkdir -p "$(dirname "${CONFIG}")"
-    # The launcher loads this file into the environment, so only the names the
-    # stack reads belong here; see config/README.txt for the rest.
-    printf 'TEAMHUB_DATABASE_URL=%s\n' "${database_url}" > "${CONFIG}"
+    # The launcher loads this file into the environment, so this is every name
+    # the stack needs rather than the database alone: the runner gateway the
+    # Computer enrolls through, and the trusted proxies that let TeamHub tell
+    # this machine's browser from another machine's. The secrets are this
+    # installation's own.
+    {
+        printf 'TEAMHUB_DATABASE_URL=%s\n' "${database_url}"
+        printf 'WEB_PUBLIC_ORIGIN=%s\n' "${web_origin}"
+        printf 'AGENT_RUNNER_PUBLIC_GATEWAY_URL=ws://127.0.0.1:4319/v1/runner-gateway\n'
+        printf 'TEAMHUB_TRUSTED_PROXIES=127.0.0.1/32,::1/128\n'
+        printf 'TEAMHUB_SECRET_ENCRYPTION_KEY=%s\n' \
+            "$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64"))')"
+        printf 'LINGER_SECRET_SEED=%s\n' \
+            "$(node -e 'process.stdout.write(require("node:crypto").randomBytes(16).toString("hex"))')"
+    } > "${CONFIG}"
     log "wrote config/linger.env"
 fi
 
@@ -130,5 +143,69 @@ bin_dir="${LINGER_BIN_DIR:-$HOME/.local/bin}"
 mkdir -p "${bin_dir}"
 ln -sfn "${TREE_DIR}/linger" "${bin_dir}/linger"
 log "linked ${bin_dir}/linger -> ${TREE_DIR}/linger"
+
+# The web's first two onboarding steps — install the Computer and log it in —
+# are done here, so the product never asks for them. Both need TeamHub and the
+# Web proxy answering: a stack already up is used as it is, and one this
+# script starts itself goes down again afterwards. Deploy prepares, the icon
+# runs.
+state_dir="${LINGER_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/linger}"
+mkdir -p "${state_dir}"
+log "connecting this computer"
+stack_pid=""
+stack_already_up() {
+    curl -fsS --max-time 2 "${web_origin}/" -H 'Accept: text/html' >/dev/null 2>&1
+}
+if ! stack_already_up; then
+    setsid nohup "${TREE_DIR}/linger" >> "${state_dir}/deploy.log" 2>&1 < /dev/null &
+    stack_pid=$!
+fi
+up=0
+for ((attempt = 0; attempt < 60; attempt++)); do
+    if stack_already_up; then
+        up=1
+        break
+    fi
+    sleep 1
+done
+if [ "${up}" != "1" ]; then
+    [ -n "${stack_pid}" ] && kill "${stack_pid}" 2>/dev/null || true
+    die "the stack did not come up; see ${state_dir}/deploy.log"
+fi
+# The launcher connects the computer as it starts; a second connect here
+# would race it for one enrollment and lose one of the two. Wait for the
+# credential instead, and say so if it never lands.
+connected=0
+for ((attempt = 0; attempt < 90; attempt++)); do
+    if node -e '
+const { readdirSync, readFileSync } = require("node:fs");
+const path = require("node:path");
+const root = path.join(require("node:os").homedir(), ".local/share/linger/computers");
+let entries = [];
+try { entries = readdirSync(root, { withFileTypes: true }); } catch { process.exit(1); }
+for (const entry of entries) {
+  if (!entry.isDirectory()) continue;
+  try {
+    const config = JSON.parse(readFileSync(path.join(root, entry.name, "config.json"), "utf8"));
+    if (typeof config.runner_id === "string" && config.runner_id.length > 0) process.exit(0);
+  } catch {}
+}
+process.exit(1);
+' 2>/dev/null; then
+        connected=1
+        break
+    fi
+    sleep 1
+done
+if [ "${connected}" != "1" ]; then
+    [ -n "${stack_pid}" ] && kill "${stack_pid}" 2>/dev/null || true
+    die "this computer did not get connected; see ${state_dir}/deploy.log"
+fi
+if [ -n "${stack_pid}" ]; then
+    kill "${stack_pid}" 2>/dev/null || true
+    wait "${stack_pid}" 2>/dev/null || true
+    log "the stack this started has been stopped again"
+fi
+log "this computer is connected"
 
 log "ready — start the stack from the desktop icon, or ./linger-browser-launcher.sh"
