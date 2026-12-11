@@ -220,13 +220,15 @@ export function describeServerFailure(options) {
   return `llama-server exited with code ${exitCode} before becoming healthy${logHint}`;
 }
 
-/** The model id a .gguf is served under: its file name without the extension. */
+/**
+ * The model id a .gguf is served under: its file name as it is. The extension
+ * stays so the name matches the file wherever the product shows it.
+ */
 export function modelAlias(modelPath) {
-  const base = modelPath.split(/[\\/]/).pop() ?? "model";
+  const base = modelPath.split(/[\\/]/).pop() ?? "model.gguf";
   const stem = base.replace(/\.gguf$/i, "") || "model";
-  return (
-    stem.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^-+|-+$/g, "") || "model"
-  );
+  const clean = stem.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^-+|-+$/g, "");
+  return `${clean || "model"}.gguf`;
 }
 
 /** The directory holding llama-server.log, llama-server.pid and llama-server.argv. */

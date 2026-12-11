@@ -114,13 +114,15 @@ export const localModelsMessages = defineMessages("localModels", {
   localModelPromptRegion: "Local model: gemma4-e2b",
   localModelPromptTitle: "Run gemma4-e2b on this computer",
   localModelPromptBody:
-    "A 4.8 GB Q4_0 model file, never bundled with the operating system. Download it once anywhere on this computer, or use a model file of your own below.",
+    "A Q4_0 model file of several GB, never bundled with the operating system. Download it once anywhere on this computer.",
   localModelPromptDownload: "Download from Hugging Face",
   localModelPromptMirror: "Download from the Hugging Face China mirror",
   // The entry beside the download links: a .gguf already on this computer is
   // started and wired in one step, so nothing is placed or configured by hand.
-  localModelFileTitle: "Or run a model file already on this computer",
+  localModelFileTitle:
+    "Or run a model file already on this computer (type or paste its absolute path into the box below)",
   localModelFilePathPlaceholder: "/home/you/models/your-model.gguf",
+  localModelFileInvalidPath: "Enter the absolute path to a .gguf model file.",
   localModelFileUse: "Use this model",
   localModelFileGpu: "Use GPU (Vulkan)",
   localModelFileGpuHint: "Off runs on the CPU, which works everywhere.",
@@ -214,13 +216,13 @@ export const localModelsMessages = defineMessages("localModels", {
   modeByok: "BYOK",
   modeLocal: "Local model",
   modeSubscription: "Subscription",
-  sourceByok: "BYOK · {model}",
+  sourceByom: "BYOM {model}",
+  sourceByok: "BYOK {model}",
   sourceSubscription: "Subscription · {runtime}",
   byokExplanation:
     "Use your own OpenAI- or Anthropic-compatible endpoint with Pi.",
   switched: "Switched.",
-  agentsNowUse: "Pi Agents now use {source}.",
-  agentsNowUseAll: "Agents now use {source}.",
+  agentsNowUse: "Now using {source}.",
   agentsMoved: {
     one: "{count} Agent was moved.",
     other: "{count} Agents were moved.",
@@ -531,9 +533,6 @@ export const localModelsMessages = defineMessages("localModels", {
   libraryToolFailedTitle: "Couldn't read the local models on {computer}",
   libraryToolFailedBody:
     "The local model tools on this computer didn't answer. Check that they're installed and working, then open this page again.",
-  libraryToolNotInstalledTitle: "Local models aren't set up on {computer}",
-  libraryToolNotInstalledBody:
-    "Run Quick Install in the Linger desktop app on that computer to add them.",
 
   // Why a model-source switch, endpoint test or read failed.
   sourceAgentsWorking: "Agents on this computer are working on tasks.",

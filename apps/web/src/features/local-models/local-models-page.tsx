@@ -1697,7 +1697,7 @@ function Library({
         >
           {unavailable.body}
         </EmptyState>
-      ) : (
+      ) : view.available ? (
         <>
           {failure ? (
             <div className="mt-6">
@@ -2020,7 +2020,7 @@ function Library({
             </section>
           )}
         </>
-      )}
+      ) : null}
 
       {dialog?.kind === "advanced" ? (
         <AdvancedDialog

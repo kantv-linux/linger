@@ -91,14 +91,14 @@ describe("cpuInferenceBudget", () => {
 });
 
 describe("modelAlias", () => {
-  it("takes the file name without the extension", () => {
+  it("keeps the file name, extension included", () => {
     expect(modelAlias("/home/you/gemma-4-E4B_q4_0-it.gguf")).toBe(
-      "gemma-4-E4B_q4_0-it",
+      "gemma-4-E4B_q4_0-it.gguf",
     );
   });
 
   it("sanitizes characters the API and llama-server reject", () => {
-    expect(modelAlias("/m/my model (1).gguf")).toBe("my-model--1");
+    expect(modelAlias("/m/my model (1).gguf")).toBe("my-model--1.gguf");
   });
 });
 

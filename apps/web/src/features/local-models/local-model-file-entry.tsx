@@ -62,6 +62,7 @@ export function LocalModelFileEntry({
   }, []);
 
   const trimmedPath = path.trim();
+  const looksLikeModel = /\.gguf$/i.test(trimmedPath);
   const blocked = host ? host.cpu_budget.ok === false && !enableGpu : false;
   const blockedReason = blocked ? host?.cpu_budget.reason : undefined;
 
@@ -71,7 +72,7 @@ export function LocalModelFileEntry({
   }
 
   async function serve() {
-    if (!trimmedPath || blocked || starting || switcher.pending) return;
+    if (!looksLikeModel || blocked || starting || switcher.pending) return;
     setStarting(true);
     setError(undefined);
     setServing(undefined);
@@ -108,7 +109,7 @@ export function LocalModelFileEntry({
         />
         <Button
           className="rounded-xl px-4"
-          disabled={disabled || !trimmedPath || blocked || starting}
+          disabled={disabled || !looksLikeModel || blocked || starting}
           loading={starting || switcher.pending?.mode === "byok"}
           size="default"
           tone="primary"
@@ -117,6 +118,11 @@ export function LocalModelFileEntry({
           {t(m.localModelFileUse)}
         </Button>
       </div>
+      {trimmedPath && !looksLikeModel ? (
+        <p className="text-xs text-destructive">
+          {t(m.localModelFileInvalidPath)}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <label
           className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"

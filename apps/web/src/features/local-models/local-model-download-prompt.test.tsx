@@ -78,11 +78,11 @@ describe("LocalModelDownloadPrompt", () => {
     expect(mirror.getAttribute("href")).toBe(gemma4E2BMirrorDownloadUrl);
   });
 
-  it("names the model and its size so a first run knows what to fetch", () => {
+  it("names the model but no file size, so a different upload is not read as a bug", () => {
     const { switcher } = makeSwitcher();
     render(<LocalModelDownloadPrompt switcher={switcher} />);
     expect(screen.getAllByText(/gemma4-e2b/u).length).toBeGreaterThan(0);
-    expect(screen.getByText(/4\.8 GB/u)).toBeTruthy();
+    expect(screen.queryByText(/4\.8 GB/u)).toBeNull();
   });
 
   it("replaces the hand-placement steps with one model file entry", () => {
@@ -97,6 +97,27 @@ describe("LocalModelDownloadPrompt", () => {
     expect(screen.queryByText(/llm\//u)).toBeNull();
     expect(screen.queryByText(/LINGER_LLAMA_MODEL/u)).toBeNull();
     expect(screen.queryByText(/127\.0\.0\.1:8125/u)).toBeNull();
+  });
+
+  it("lights the button only for a .gguf path", async () => {
+    const { request, switcher } = makeSwitcher();
+    render(<LocalModelDownloadPrompt switcher={switcher} />);
+    const button = screen.getByRole("button", { name: /Use this model/u });
+    const input = screen.getByRole("textbox");
+
+    fireEvent.change(input, {
+      target: { value: "/home/you/models/notes.txt" },
+    });
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/absolute path to a \.gguf/u)).toBeTruthy();
+    fireEvent.click(button);
+    expect(request).not.toHaveBeenCalled();
+
+    fireEvent.change(input, {
+      target: { value: "/home/you/models/your-model.gguf" },
+    });
+    await waitFor(() => expect(button).not.toBeDisabled());
+    expect(screen.queryByText(/absolute path to a \.gguf/u)).toBeNull();
   });
 
   it("starts the server and wires the model source in one step", async () => {

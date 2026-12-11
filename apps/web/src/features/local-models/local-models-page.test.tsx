@@ -1279,11 +1279,6 @@ describe("LocalModelsPage", () => {
 
   it.each([
     [
-      "TOOL_NOT_INSTALLED",
-      "Local models aren't set up on lab-118",
-      "Run Quick Install",
-    ],
-    [
       "TOOL_FAILED",
       "Couldn't read the local models on lab-118",
       "didn't answer",
@@ -1321,6 +1316,25 @@ describe("LocalModelsPage", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  it("says nothing when local models are not set up", async () => {
+    await renderPage(
+      setup([
+        labView({
+          available: false,
+          models: [],
+          pools: [],
+          reason: { code: "TOOL_NOT_INSTALLED", detail: "raw tool output" },
+        }),
+      ]),
+    );
+    await screen.findByRole("heading", { name: "Models" });
+    // The model-file entry above is how a model gets here; an installer this
+    // product may not have would only send the user away from it.
+    expect(screen.queryByText(/Quick Install/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/aren't set up/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/raw tool output/u)).not.toBeInTheDocument();
+  });
 
   it("sends a Tenant without Computers to Computers", async () => {
     await renderPage(setup([], []));
@@ -2306,7 +2320,7 @@ describe("Model source", () => {
 
     expect(
       await screen.findByText(
-        "Pi Agents now use BYOK · vendor/model. 2 Agents were moved. 1 task was ended.",
+        "Now using BYOK vendor/model. 2 Agents were moved. 1 task was ended.",
       ),
     ).toBeInTheDocument();
     expect(switches).toHaveLength(2);
@@ -2368,7 +2382,7 @@ describe("Model source", () => {
 
     expect(
       await screen.findByText(
-        "Agents now use BYOK · vendor/model. 2 Agents were moved. 1 task was ended.",
+        "Now using BYOK vendor/model. 2 Agents were moved. 1 task was ended.",
       ),
     ).toBeInTheDocument();
   });

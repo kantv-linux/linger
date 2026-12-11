@@ -51,3 +51,4 @@ __pycache__/
 # scripts/build.sh release tree
 out/
 .playwright-cli/
+output/
