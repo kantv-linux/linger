@@ -867,11 +867,16 @@ package_release() {
     cp -a "${computer_release}" "${pkg_tree}/computer-release"
     replace_bundled_node_runtime "${pkg_tree}/computer-release"
     cp -a "${PROJECT_ROOT}/scripts/connect-local-computer.mjs" "${pkg_tree}/connect-local-computer.mjs"
+    cp -a "${PROJECT_ROOT}/scripts/deploy.sh" "${pkg_tree}/deploy.sh"
 
     printf '%s\n' "${VERSION}" > "${pkg_tree}/config/VERSION"
     cat > "${pkg_tree}/config/README.txt" <<EOF
 Linger ${VERSION} — release tree (scripts/build.sh package)
 
+  ./deploy.sh  prepare this tree to run: writes config/linger.env from
+               --database-url (or TEAMHUB_DATABASE_URL) and checks that the
+               PostgreSQL it names is reachable. The image bake does this for
+               /opt/linger; run it once for a tree copied in by hand.
   ./linger     start TeamHub + Node Services + Web (needs Node on PATH);
                also starts the bundled llama-server when a model resolves
                (LINGER_LLAMA_MODEL, else the single llm/*.gguf), and installs,
