@@ -65,4 +65,26 @@ else
     die "cannot reach PostgreSQL at ${db_host}:${db_port}; start PostgreSQL 17 with pgvector there, or fix the database URL"
 fi
 
-log "ready — start the stack with ./linger-browser-launcher.sh (or ./linger)"
+# The desktop/dock icon runs the browser launcher by absolute path, so a copy
+# of this tree keeps its own entry beside the user's other applications.
+applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+mkdir -p "${applications}"
+cat > "${applications}/linger.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Linger
+Comment=Linger for Kan-Linux
+Exec=${TREE_DIR}/linger-browser-launcher.sh
+Icon=${TREE_DIR}/linger.png
+Terminal=false
+Categories=Office;Network;
+EOF
+log "desktop entry written to ${applications}/linger.desktop"
+
+# linger by name too, the way /usr/local/bin/linger does on an installed image.
+bin_dir="${LINGER_BIN_DIR:-$HOME/.local/bin}"
+mkdir -p "${bin_dir}"
+ln -sfn "${TREE_DIR}/linger" "${bin_dir}/linger"
+log "linked ${bin_dir}/linger -> ${TREE_DIR}/linger"
+
+log "ready — start the stack from the desktop icon, or ./linger-browser-launcher.sh"
