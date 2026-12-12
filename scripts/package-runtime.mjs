@@ -30,8 +30,11 @@ const packageName = (specifier) =>
 
 function run(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, stdio: "inherit" });
+  if (result.error) throw result.error;
   if (result.status !== 0)
-    throw new Error(`${command} ${args.join(" ")} failed (${result.status})`);
+    throw new Error(
+      `${command} ${args.join(" ")} failed (${result.signal ? `signal ${result.signal}` : `exit ${result.status}`})`,
+    );
 }
 
 async function main() {

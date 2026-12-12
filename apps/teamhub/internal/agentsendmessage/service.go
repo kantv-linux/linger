@@ -200,11 +200,17 @@ func (s *Service) Send(
 	if err != nil {
 		return Result{}, err
 	}
-	resolved, err := resolveTarget(ctx, queries, authorization, normalized.target)
+	// A small model may pass this Room's own id to --thread. That names the
+	// Room itself, so the reply belongs in the Room, not in a Thread.
+	target := normalized.target
+	if target.kind == "thread" && authorization.RoomID != "" && target.id == authorization.RoomID {
+		target = inboxTarget{kind: "room", id: target.id, raw: "room:" + target.id}
+	}
+	resolved, err := resolveTarget(ctx, queries, authorization, target)
 	if err != nil {
 		return Result{}, err
 	}
-	if normalized.target.kind == "room" && !agentauth.AllowsRoomTarget(authorization, resolved.roomID) {
+	if target.kind == "room" && !agentauth.AllowsRoomTarget(authorization, resolved.roomID) {
 		return Result{}, ErrForbidden
 	}
 	if replayFound {

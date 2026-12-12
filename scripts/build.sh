@@ -94,11 +94,94 @@ check_command() {
     command -v "${name}" >/dev/null 2>&1 || die "missing '${name}' — ${hint}"
 }
 
+# npm's global bin directory. A fresh OS often symlinks only node/npm/npx onto
+# PATH, so `npm install -g pnpm` lands in this directory and stays invisible to
+# command -v (prefix /opt/node with just /usr/local/bin/{node,npm,npx} is the
+# shape that breaks a PATH-only check).
+npm_global_bin() {
+    local prefix
+    prefix="$(npm prefix -g 2>/dev/null)" || return 1
+    [ -n "${prefix}" ] && [ -d "${prefix}/bin" ] || return 1
+    printf '%s\n' "${prefix}/bin"
+}
+
+# Print the absolute path of the pnpm this host already has, or fail.
+# PATH first — the user's own choice wins, and a wrong version is warn-only
+# later — then the two locations npm installs into that may be off PATH.
+find_pnpm() {
+    local dir candidate
+    if command -v pnpm >/dev/null 2>&1; then
+        command -v pnpm
+        return 0
+    fi
+    for dir in "${HOME:?HOME is required}/.local/bin" "$(npm_global_bin || true)"; do
+        [ -n "${dir}" ] || continue
+        candidate="${dir}/pnpm"
+        if [ -x "${candidate}" ]; then
+            printf '%s\n' "${candidate}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Put the directory that holds pnpm on PATH for this process, and append the
+# same export to the existing shell start files so a new shell finds it too.
+# Append-only: a user-writable directory must not shadow system commands.
+# A directory already on PATH needs no export and no profile entry.
+use_pnpm_dir() {
+    local bin_dir="$1" line file
+    case ":${PATH}:" in
+        *":${bin_dir}:"*) return 0 ;;
+        *) export PATH="${PATH:+${PATH}:}${bin_dir}" ;;
+    esac
+    line="export PATH=\"\$PATH:${bin_dir}\""
+    for file in "${HOME}/.bashrc" "${HOME}/.bash_profile" "${HOME}/.profile"; do
+        [ -f "${file}" ] || continue
+        grep -Fqx "${line}" "${file}" 2>/dev/null && continue
+        printf '%s\n' "${line}" >>"${file}" \
+            || warn "could not append PATH export to ${file}"
+    done
+}
+
+# Resolve pnpm, installing the packageManager pin when the host has none.
+# Global npm first (matches the usual Node install); when that cannot write
+# (root-owned prefix) fall back to the user prefix, which needs no sudo.
+ensure_pnpm() {
+    local pnpm_hint="install pnpm ${PNPM_PIN}: npm install -g pnpm@${PNPM_PIN}"
+    local pnpm_bin bin_dir
+
+    pnpm_bin="$(find_pnpm)" || pnpm_bin=""
+
+    if [ -z "${pnpm_bin}" ]; then
+        command -v npm >/dev/null 2>&1 \
+            || die "missing 'pnpm' — ${pnpm_hint} (npm not found either; install Node.js ${NODE_MIN}+ first)"
+
+        log "pnpm: installing ${PNPM_PIN} (not found)"
+        if npm install -g "pnpm@${PNPM_PIN}" >/dev/null 2>&1; then
+            log "pnpm: installed ${PNPM_PIN} with npm -g"
+        else
+            log "pnpm: npm -g failed; installing ${PNPM_PIN} into ${HOME}/.local"
+            mkdir -p "${HOME}/.local"
+            npm install -g --prefix "${HOME}/.local" "pnpm@${PNPM_PIN}" \
+                || die "failed to install pnpm ${PNPM_PIN} — ${pnpm_hint}, or: npm install -g --prefix \"\$HOME/.local\" pnpm@${PNPM_PIN}"
+        fi
+        pnpm_bin="$(find_pnpm)" || pnpm_bin=""
+    fi
+
+    [ -n "${pnpm_bin}" ] \
+        || die "pnpm ${PNPM_PIN} not found — checked PATH, ${HOME}/.local/bin and $(npm_global_bin 2>/dev/null || printf '%s' '<npm global bin>'); ${pnpm_hint}"
+
+    bin_dir="$(dirname "${pnpm_bin}")"
+    use_pnpm_dir "${bin_dir}"
+    log "pnpm: ready at ${pnpm_bin}"
+}
+
 preflight() {
     log "preflight: checking host tools for Linger ${VERSION}"
 
     check_command node  "install Node.js ${NODE_MIN}+ (see .node-version)"
-    check_command pnpm  "install pnpm ${PNPM_PIN}: npm install -g pnpm@${PNPM_PIN}"
+    ensure_pnpm
     check_command go    "install Go ${GO_MIN}+ (see apps/teamhub/go.mod)"
     check_command psql  "install PostgreSQL 17 with pgvector (see docs/local-postgresql.md)"
     check_command pg_config "PostgreSQL development files are required to verify pgvector"
@@ -830,6 +913,9 @@ package_release() {
         || die "no Web build at apps/web/dist; run scripts/build.sh build first"
     [ -f "${computer_release}/release.json" ] \
         || die "no Computer release in ${computer_release}; run scripts/build.sh build first"
+    # package-runtime.mjs spawns pnpm; without this the verb fails on hosts
+    # where pnpm exists but is off PATH (fresh OS, npm global prefix not linked).
+    ensure_pnpm
 
     log "package: assembling ${pkg_tree}"
     rm -rf "${pkg_parent}"
