@@ -2051,6 +2051,30 @@ esac
     }
   });
 
+  it("purges an installation whose workspaces seeded read-only files", async ({
+    expect,
+  }) => {
+    const fixture = await installerFixture("1.2.3");
+    await runInstaller(fixture);
+
+    // A workspace the Computer hands to an Agent seeds Skill files read-only,
+    // and rm cannot unlink a file inside a directory that is not writable.
+    const skills = path.join(
+      fixture.installRoot,
+      "state/context-views/workspace/.agents/skills/pdf",
+    );
+    await mkdir(skills, { recursive: true });
+    await writeFile(path.join(skills, "SKILL.md"), "# pdf\n", { mode: 0o444 });
+    await chmod(skills, 0o555);
+
+    const result = await execFileAsync("bash", [uninstaller, "--purge"], {
+      env: fixture.environment,
+    });
+
+    expect(result.stdout).toContain("and purged its Local Computer data.");
+    await expect(stat(fixture.installRoot)).rejects.toThrow();
+  });
+
   it("prunes only the uninstalled native host record and hands off manifest with 0600 mode", async ({
     expect,
   }) => {

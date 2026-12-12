@@ -131,6 +131,7 @@ type Executor struct {
 	// of a models cache for a Context's new home.
 	CodexModelSessionHome string
 	PiMCPExtension        string
+	PiKanAgentExtension   string
 	WindowsGitBashPath    string
 	// WindowsGitBashEnabled gates WindowsGitBashPath dynamically on whether the
 	// connected Agent Service negotiated windows_git_bash. Nil enables
@@ -550,24 +551,25 @@ func (e Executor) Start(ctx context.Context, spec OperationSpec, emit EmitFunc) 
 		retainProcessTemp = operationTemp.Retain
 	}
 	backend, err := newBackend(spec.Provider, native.Profile{
-		Program:             spec.ExecutablePath,
-		ManagedMCPExtension: e.PiMCPExtension,
-		WindowsGitBashPath:  e.activeWindowsGitBashPath(),
-		Env:                 environment,
-		RetainProcessTemp:   retainProcessTemp,
-		TempBase:            e.TempBase,
-		ContextKey:          spec.ScopeID,
-		AgentID:             spec.AgentID,
-		Logger:              logger,
-		TaskID:              spec.TaskID,
-		RuntimeID:           spec.RegistrationID,
-		ComputerVersion:     spec.DaemonVersion,
-		CodexConfigArgs:     codexConfigArgs,
-		CodexConfigDigest:   codexConfigDigest,
-		CodexModelProvider:  codexModelProvider,
-		PiConfigDigest:      piConfigDigest,
-		ResidentSkillDigest: residentSkillDigest,
-		LocalEngine:         spec.LocalEngine,
+		Program:                  spec.ExecutablePath,
+		ManagedMCPExtension:      e.PiMCPExtension,
+		ManagedKanAgentExtension: e.PiKanAgentExtension,
+		WindowsGitBashPath:       e.activeWindowsGitBashPath(),
+		Env:                      environment,
+		RetainProcessTemp:        retainProcessTemp,
+		TempBase:                 e.TempBase,
+		ContextKey:               spec.ScopeID,
+		AgentID:                  spec.AgentID,
+		Logger:                   logger,
+		TaskID:                   spec.TaskID,
+		RuntimeID:                spec.RegistrationID,
+		ComputerVersion:          spec.DaemonVersion,
+		CodexConfigArgs:          codexConfigArgs,
+		CodexConfigDigest:        codexConfigDigest,
+		CodexModelProvider:       codexModelProvider,
+		PiConfigDigest:           piConfigDigest,
+		ResidentSkillDigest:      residentSkillDigest,
+		LocalEngine:              spec.LocalEngine,
 	})
 	if err != nil {
 		if runtimeHome != nil {

@@ -174,6 +174,37 @@ paths:
           $ref: '../components/common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '../components/common.yaml#/components/responses/NotFound'
+  /v0/local/loopback-session:
+    post:
+      tags: [Authentication]
+      operationId: createLocalLoopbackSession
+      summary: Create a Session for the local installation's owner account from the browser on this computer.
+      description: >-
+        Answers only on a local installation that has TEAMHUB_LOCAL_IDENTITY_KEY, for a request
+        whose resolved client address is loopback and whose Origin is one of this server's allowed
+        web origins; anywhere else it is 404. The browser on this computer never sees the owner's
+        password: the Web app calls this when it finds no Session and signs in as the owner. The
+        resolved client address is the forwarded client when the peer is a trusted proxy, so a
+        request through the local Web proxy counts as the browser that made it, while a browser on
+        another machine of the same network does not. The Origin check rejects a page of another
+        site that a DNS-rebinding attack pointed at this port.
+      security: []
+      responses:
+        '200':
+          description: Authenticated. The HttpOnly Session cookie is set in Set-Cookie.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Secure, HttpOnly, SameSite Session cookie; Secure may be disabled only locally.
+          content:
+            application/json:
+              schema:
+                $ref: '../components/domain.yaml#/components/schemas/Session'
+        '404':
+          $ref: '../components/common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: '../components/common.yaml#/components/responses/InternalError'
   /v0/session:
     post:
       tags: [Authentication]

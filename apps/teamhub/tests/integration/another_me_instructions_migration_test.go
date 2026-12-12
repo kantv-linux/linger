@@ -7,25 +7,40 @@ import (
 	"github.com/simplexai-labs/linger/apps/teamhub/migrations"
 )
 
+// The delegate template has been revised by chained migrations: each Up step
+// moves rows still holding its predecessor's wording to the wording of its own
+// step, and the latest step's wording is what another_me.go serves new Agents.
+// The test runs the whole chain so a row that predates every step still lands
+// on the current template.
 func TestAnotherMeInstructionsMigrationPreservesCustomIdentityAndRuntime(t *testing.T) {
 	allowParallelIntegrationTest(t)
-	const oldInstructions = "You are Another Me, a private delegate for the Human you represent. Help them organize work, coordinate with other Agents, and act only within explicit TeamHub authority. Never claim to be the Human, never inherit external credentials implicitly, and ask for approval whenever required by product policy."
-	data, err := migrations.Files.ReadFile("00881_use_delegate_display_name_in_instructions.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	migration, _, found := strings.Cut(string(data), "-- +goose Down")
-	if !found {
-		t.Fatal("migration has no Down boundary")
+	const preDelegateInstructions = "You are Another Me, a private delegate for the Human you represent. Help them organize work, coordinate with other Agents, and act only within explicit TeamHub authority. Never claim to be the Human, never inherit external credentials implicitly, and ask for approval whenever required by product policy."
+	const delegateInstructionsV1 = "You are a private delegate for the Human you represent. Help them organize work, coordinate with other Agents, and act only within explicit TeamHub authority. Never claim to be the Human, never inherit external credentials implicitly, and ask for approval whenever required by product policy."
+	migrationsUp := make([]string, 0, 2)
+	for _, name := range []string{
+		"00881_use_delegate_display_name_in_instructions.sql",
+		"00920_another_me_reply_language.sql",
+	} {
+		data, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		up, _, found := strings.Cut(string(data), "-- +goose Down")
+		if !found {
+			t.Fatalf("migration %s has no Down boundary", name)
+		}
+		migrationsUp = append(migrationsUp, up)
 	}
 	for _, test := range []struct {
 		name, displayName, instructions string
 		general                         bool
+		revisionDelta                   int64
 	}{
-		{name: "default identity", displayName: "Linger", instructions: oldInstructions},
-		{name: "custom name", displayName: "Helper", instructions: oldInstructions},
+		{name: "default identity", displayName: "Linger", instructions: preDelegateInstructions, revisionDelta: 2},
+		{name: "custom name", displayName: "Helper", instructions: preDelegateInstructions, revisionDelta: 2},
 		{name: "custom instructions", displayName: "Helper", instructions: "Coordinate my research safely."},
-		{name: "general Agent", displayName: "Researcher", instructions: oldInstructions, general: true},
+		{name: "general Agent", displayName: "Researcher", instructions: preDelegateInstructions, general: true},
+		{name: "delegate template v1", displayName: "Linger", instructions: delegateInstructionsV1, revisionDelta: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			env, _, _ := newAnotherMeEnv(t)
@@ -36,6 +51,9 @@ func TestAnotherMeInstructionsMigrationPreservesCustomIdentityAndRuntime(t *test
 			}
 			if !strings.HasPrefix(template, "You are a private delegate for the Human you represent.") {
 				t.Fatalf("new Agent template overrides its identity: %q", template)
+			}
+			if !strings.Contains(template, "Answer in the language the person writes in.") {
+				t.Fatalf("new Agent template dropped the reply-language rule: %q", template)
 			}
 			if test.general {
 				if err := env.pool.QueryRow(t.Context(), `SELECT actor_id FROM agent_registrations WHERE tenant_id=$1 AND agent_type='general' ORDER BY actor_id LIMIT 1`, acmeTenant).Scan(&actorID); err != nil {
@@ -53,13 +71,15 @@ func TestAnotherMeInstructionsMigrationPreservesCustomIdentityAndRuntime(t *test
 				t.Fatal(err)
 			}
 			wantInstructions := test.instructions
-			if !test.general && test.instructions == oldInstructions {
+			if !test.general && test.revisionDelta > 0 {
 				wantInstructions = template
-				profileRevision++
+				profileRevision += test.revisionDelta
 			}
 			for attempt := 0; attempt < 2; attempt++ {
-				if _, err := env.pool.Exec(t.Context(), migration); err != nil {
-					t.Fatal(err)
+				for _, up := range migrationsUp {
+					if _, err := env.pool.Exec(t.Context(), up); err != nil {
+						t.Fatal(err)
+					}
 				}
 				var name, instructions string
 				var gotProfileRevision, gotRuntimeRevision int64

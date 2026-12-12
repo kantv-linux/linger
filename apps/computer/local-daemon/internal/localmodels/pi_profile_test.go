@@ -284,7 +284,10 @@ func TestEnsureGatewayRewritesStaleModelsJSONMissingCompat(t *testing.T) {
 		"environment":   map[string]string{"PI_CODING_AGENT_DIR": piDir},
 	})
 	// Simulate an existing pre-fix models.json entry lacking compat.
-	staleEntry := buildByokProviderEntry(creds, "https://dashscope.aliyuncs.com/compatible-mode/v1", "openai-completions")
+	staleEntry, entryErr := buildByokProviderEntry(creds, "https://dashscope.aliyuncs.com/compatible-mode/v1", "openai-completions")
+	if entryErr != nil {
+		t.Fatal(entryErr)
+	}
 	staleEntry.Models[0].Compat = nil
 	if err := writePrivateJSON(filepath.Join(piDir, "models.json"), piModelsFile{
 		Providers: map[string]piProviderEntry{byokPiProviderID: staleEntry},
@@ -351,27 +354,86 @@ func TestManagedPiMatchesLocalSpecDetectsMissingCompat(t *testing.T) {
 func TestPiMaxTokensDefaultAndTinyContextClamp(t *testing.T) {
 	for _, tc := range []struct {
 		contextWindow uint64
+		reasoning     bool
 		want          uint64
 	}{
 		{contextWindow: 0, want: 16384},
+		{contextWindow: 0, reasoning: true, want: 16384},
 		{contextWindow: 1, want: 1},
+		{contextWindow: 1, reasoning: true, want: 1},
 		{contextWindow: 1024, want: 512},
 		{contextWindow: 4096, want: 2048},
 		{contextWindow: 8192, want: 4096},
 		{contextWindow: 12288, want: 6144},
 		{contextWindow: 16384, want: 8192},
 		{contextWindow: 24576, want: 8192},
+		{contextWindow: 24576, reasoning: true, want: 12288},
 		{contextWindow: 32768, want: 8192},
+		{contextWindow: 32768, reasoning: true, want: 16384},
 		{contextWindow: 65536, want: 16384},
+		{contextWindow: 65536, reasoning: true, want: 32768},
 		{contextWindow: 131072, want: 32768},
+		{contextWindow: 131072, reasoning: true, want: 32768},
 		{contextWindow: 262144, want: 32768},
+		{contextWindow: 262144, reasoning: true, want: 32768},
 	} {
-		got := piMaxTokens(tc.contextWindow)
+		got := piMaxTokens(tc.contextWindow, tc.reasoning)
 		if got != tc.want {
-			t.Fatalf("piMaxTokens(%d) = %d, want %d", tc.contextWindow, got, tc.want)
+			t.Fatalf("piMaxTokens(%d, %v) = %d, want %d", tc.contextWindow, tc.reasoning, got, tc.want)
 		}
 		if tc.contextWindow >= 2 && got > tc.contextWindow/2 {
-			t.Fatalf("piMaxTokens(%d) = %d exceeds half of contextWindow", tc.contextWindow, got)
+			t.Fatalf("piMaxTokens(%d, %v) = %d exceeds half of contextWindow", tc.contextWindow, tc.reasoning, got)
+		}
+	}
+}
+
+func TestIsLegacyOrAutoLocalPiMaxTokensTreatsBothDivisorsAsAuto(t *testing.T) {
+	// Profiles written before the reasoning relaxation carry the quarter-share
+	// value; they must stay "auto" so the upgrade recomputes instead of
+	// preserving them as a manual override.
+	for _, contextWindow := range []uint64{16384, 24576, 32768, 65536} {
+		for _, auto := range []uint64{
+			legacyAutoPiMaxTokens(contextWindow),
+			piMaxTokens(contextWindow, false),
+			piMaxTokens(contextWindow, true),
+		} {
+			if !isLegacyOrAutoLocalPiMaxTokens(contextWindow, auto) {
+				t.Fatalf("isLegacyOrAutoLocalPiMaxTokens(%d, %d) = false, want true", contextWindow, auto)
+			}
+		}
+		if isLegacyOrAutoLocalPiMaxTokens(contextWindow, piMaxTokens(contextWindow, true)+1) {
+			t.Fatalf("isLegacyOrAutoLocalPiMaxTokens(%d, %d) = true, want false", contextWindow, piMaxTokens(contextWindow, true)+1)
+		}
+	}
+}
+
+func TestResolveAgentContextWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		specified uint64
+		fallback  uint64
+		want      uint64
+		wantErr   bool
+	}{
+		{name: "unspecified uses fallback", specified: 0, fallback: defaultLocalContext, want: defaultLocalContext},
+		{name: "unspecified uses byok fallback", specified: 0, fallback: defaultByokContextWindow, want: defaultByokContextWindow},
+		{name: "large enough passes through", specified: 32768, fallback: defaultLocalContext, want: 32768},
+		{name: "floor accepted", specified: minAgentContextWindow, fallback: defaultLocalContext, want: minAgentContextWindow},
+		{name: "just below floor rejected", specified: minAgentContextWindow - 1, fallback: defaultLocalContext, wantErr: true},
+		{name: "tiny window rejected", specified: 8192, fallback: defaultByokContextWindow, wantErr: true},
+	} {
+		got, err := resolveAgentContextWindow(tc.specified, tc.fallback)
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("%s: resolveAgentContextWindow(%d) = %d, want error", tc.name, tc.specified, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: resolveAgentContextWindow(%d) unexpected error: %v", tc.name, tc.specified, err)
+		}
+		if got != tc.want {
+			t.Fatalf("%s: resolveAgentContextWindow(%d) = %d, want %d", tc.name, tc.specified, got, tc.want)
 		}
 	}
 }
@@ -498,8 +560,8 @@ func TestManagedPiProfileUpgradesLegacyMaxTokensAndPreservesOverridesAndByok(t *
 	}
 
 	inklingModel := readRawPiModelJSON(t, piDir, spec24k.Provider)
-	if got := inklingModel["maxTokens"]; got != float64(8192) {
-		t.Fatalf("upgraded Inkling maxTokens = %v, want 8192", got)
+	if got := inklingModel["maxTokens"]; got != float64(12288) {
+		t.Fatalf("upgraded Inkling maxTokens = %v, want 12288", got)
 	}
 	if got := inklingModel["customModelNote"]; got != "keep-model-note" {
 		t.Fatalf("custom model field lost during upgrade: %#v", inklingModel)
@@ -540,7 +602,8 @@ func TestManagedPiProfileUpgradesLegacyMaxTokensAndPreservesOverridesAndByok(t *
 		t.Fatalf("custom user provider lost customTag: %#v", rawDoc.Providers["ollama-user"])
 	}
 
-	// WriteByokPiProfile must keep BYOK 24k default at 6144 while preserving BYOK modelOverrides.
+	// WriteByokPiProfile must keep BYOK 24k at the reasoning share (12288)
+	// while preserving BYOK modelOverrides.
 	creds := ByokCredentials{
 		Schema:        byokCredentialsSchema,
 		Protocol:      "openai-chat",
@@ -555,8 +618,8 @@ func TestManagedPiProfileUpgradesLegacyMaxTokensAndPreservesOverridesAndByok(t *
 	if _, _, err := WriteByokPiProfile(stateDir, creds, "https://api.example.com/v1", "openai-completions"); err != nil {
 		t.Fatalf("WriteByokPiProfile: %v", err)
 	}
-	if got := readRawPiModelJSON(t, piDir, byokPiProviderID)["maxTokens"]; got != float64(6144) {
-		t.Fatalf("BYOK 24k maxTokens = %v, want 6144", got)
+	if got := readRawPiModelJSON(t, piDir, byokPiProviderID)["maxTokens"]; got != float64(12288) {
+		t.Fatalf("BYOK 24k maxTokens = %v, want 12288", got)
 	}
 	if !managedPiMatchesByok(stateDir, creds, "https://api.example.com/v1", "openai-completions") {
 		t.Fatal("managedPiMatchesByok = false after WriteByokPiProfile")
@@ -729,11 +792,11 @@ func TestEnsureDiskPiProfileSyncedConcurrentUpsertPreservesOtherLoadedModels(t *
 	if _, hasB := providers[specB.Provider]; !hasB {
 		t.Fatalf("provider B deleted by stale EnsureLoaded(A) upsert: %+v", providers)
 	}
-	if gotA := providers[specA.Provider].Models[0].MaxTokens; gotA != 8192 {
-		t.Fatalf("model A maxTokens = %d, want 8192", gotA)
+	if gotA := providers[specA.Provider].Models[0].MaxTokens; gotA != 12288 {
+		t.Fatalf("model A maxTokens = %d, want 12288", gotA)
 	}
-	if gotB := providers[specB.Provider].Models[0].MaxTokens; gotB != 8192 {
-		t.Fatalf("model B maxTokens = %d, want 8192", gotB)
+	if gotB := providers[specB.Provider].Models[0].MaxTokens; gotB != 16384 {
+		t.Fatalf("model B maxTokens = %d, want 16384", gotB)
 	}
 	settings := readManagedPiSettings(piDir)
 	if settings.ModelThinkingLevels[specB.PiModel] != "high" {

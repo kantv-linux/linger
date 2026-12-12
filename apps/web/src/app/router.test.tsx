@@ -19,6 +19,7 @@ import {
   resetDesktopLocalSignInStateForTest,
   type DesktopLocalAccount,
 } from "@/features/auth/desktop-local-account";
+import { resetLocalSignInStateForTest } from "@/features/auth/local-sign-in";
 
 import { createAppRoutes } from "./router";
 
@@ -343,6 +344,9 @@ describe("Web app route contract", () => {
       await sessionGate;
       return teamHubErrorResponse(401, "UNAUTHENTICATED", "Sign in required");
     });
+    runtime.server.on("POST", "/v0/local/loopback-session", () =>
+      teamHubErrorResponse(404, "NOT_FOUND", "not a local installation"),
+    );
 
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -368,6 +372,54 @@ describe("Web app route contract", () => {
     const thrown = await resultPromise;
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).headers.get("Location")).toBe("/login");
+    queryClient.clear();
+  });
+
+  it("signs in through the loopback grant instead of stopping at the login page", async () => {
+    // A refused sign-in elsewhere in this file leaves the module's cooldown set.
+    resetLocalSignInStateForTest();
+    const runtime = createTestTeamHubRuntime();
+    let signedIn = false;
+    const session = () => ({
+      account_id: runtime.seed.identity.account.id,
+      created_at: "2026-10-15T00:00:00Z",
+      expires_at: "2026-10-16T00:00:00Z",
+      id: "session-loopback",
+      identity: runtime.seed.identity,
+    });
+    runtime.server.on("GET", "/v0/session", () =>
+      signedIn
+        ? session()
+        : teamHubErrorResponse(401, "UNAUTHENTICATED", "Sign in required"),
+    );
+    runtime.server.on("POST", "/v0/local/loopback-session", () => {
+      signedIn = true;
+      return session();
+    });
+    runtime.server.on("GET", "/v0/tenants", () => ({
+      items: [runtime.seed.tenant],
+    }));
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const indexLoader = createAppRoutes(queryClient, runtime).find(
+      (route) => route.path === "/",
+    )!.loader as LoaderFunction;
+    const thrown = await Promise.resolve(
+      indexLoader({
+        request: new Request("http://localhost/"),
+        url: new URL("http://localhost/"),
+        pattern: "/",
+        params: {},
+        context: new RouterContextProvider(),
+      }),
+    ).catch((thrown) => thrown);
+
+    expect(thrown).toBeInstanceOf(Response);
+    expect((thrown as Response).headers.get("Location")).toBe(
+      `/t/${runtime.seed.tenant.id}/rooms/room-another-me/chat`,
+    );
     queryClient.clear();
   });
 

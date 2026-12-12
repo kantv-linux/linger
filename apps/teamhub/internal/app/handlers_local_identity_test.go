@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -150,5 +151,121 @@ func TestLocalSessionRejectsWrongProofSkewAndReplay(t *testing.T) {
 	replayBody := fmt.Sprintf(`{"nonce":%q,"timestamp":%d,"proof":%q}`, nonce, now.Unix(), validProof)
 	if response := postLocalSession(engine, replayBody); response.Code != http.StatusUnauthorized {
 		t.Fatalf("replayed nonce: status=%d body=%s", response.Code, response.Body)
+	}
+}
+
+// localLoopbackSessionEngine mounts createLocalLoopbackSession behind the
+// client address the real requestContext middleware would set.
+func localLoopbackSessionEngine(key string) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	a := &App{
+		cfg: config.ForTest(func(c *config.Config) {
+			c.PublicWebURL = "http://localhost:3000"
+			c.LocalIdentityKey = key
+		}),
+	}
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		c.Set("request_id", "request")
+		host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+		if err != nil {
+			host = c.Request.RemoteAddr
+		}
+		c.Set(clientAddressKey, host)
+	})
+	engine.POST("/v0/local/loopback-session", a.createLocalLoopbackSession)
+	return engine
+}
+
+func postLocalLoopbackSession(engine *gin.Engine, remoteAddr, origin string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, "/v0/local/loopback-session", nil)
+	request.RemoteAddr = remoteAddr
+	if origin != "" {
+		request.Header.Set("Origin", origin)
+	}
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	return response
+}
+
+func TestLocalLoopbackSessionIsAbsentWithoutAKey(t *testing.T) {
+	engine := localLoopbackSessionEngine("")
+	response := postLocalLoopbackSession(engine, "127.0.0.1:54321", "http://localhost:3000")
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body)
+	}
+}
+
+func TestLocalLoopbackSessionRejectsAClientOnAnotherMachine(t *testing.T) {
+	engine := localLoopbackSessionEngine(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	// A browser on another machine of the same network reaches this server
+	// through the local Web proxy, so its forwarded address is not loopback.
+	response := postLocalLoopbackSession(engine, "192.168.1.9:54321", "http://localhost:3000")
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body)
+	}
+	if !strings.Contains(response.Body.String(), "this computer") {
+		t.Fatalf("body=%s", response.Body)
+	}
+}
+
+func TestLocalLoopbackSessionRejectsAnotherSitesPage(t *testing.T) {
+	engine := localLoopbackSessionEngine(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	// A DNS-rebinding attack points a page of this site at this port; its
+	// Origin is the attacker's, so the mint must not happen.
+	for _, origin := range []string{"https://evil.example.com", "http://evil.example.com:8080", "http://10.0.0.9:8080", ""} {
+		response := postLocalLoopbackSession(engine, "127.0.0.1:54321", origin)
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("origin %q: status=%d body=%s", origin, response.Code, response.Body)
+		}
+		if !strings.Contains(response.Body.String(), "origin") {
+			t.Fatalf("origin %q: body=%s", origin, response.Body)
+		}
+	}
+}
+
+func TestIsLoopbackAddress(t *testing.T) {
+	for address, want := range map[string]bool{
+		"127.0.0.1":         true,
+		"127.1.2.3":         true,
+		"::1":               true,
+		"::ffff:127.0.0.1":  true,
+		"192.168.1.5":       false,
+		"10.0.0.9":          false,
+		"example.com":       false,
+		"":                  false,
+		"localhost":         false,
+		"127.0.0.1:notport": false,
+	} {
+		if got := isLoopbackAddress(address); got != want {
+			t.Fatalf("isLoopbackAddress(%q)=%v want %v", address, got, want)
+		}
+	}
+}
+
+func TestWebOriginAllowed(t *testing.T) {
+	a := &App{cfg: config.ForTest(func(c *config.Config) {
+		c.PublicWebURL = "http://192.168.1.5:3000"
+	})}
+	for origin, want := range map[string]bool{
+		// The configured Web UI, on the address WEB_PUBLIC_ORIGIN names.
+		"http://192.168.1.5:3000": true,
+		// A browser that opens the local Web UI by loopback while
+		// WEB_PUBLIC_ORIGIN names this machine's other address.
+		"http://localhost:3000": true,
+		"http://127.0.0.1:3000": true,
+		"http://127.0.0.1:9999": true,
+		"http://[::1]:3000":     true,
+		// Another machine of the same network, and another site.
+		"http://10.0.0.9:8080":         false,
+		"http://192.168.1.9:3000":      false,
+		"https://evil.example.com":     false,
+		"http://evil.example.com:8080": false,
+		"":                             false,
+		"not a url":                    false,
+	} {
+		if got := a.webOriginAllowed(origin); got != want {
+			t.Fatalf("webOriginAllowed(%q)=%v want %v", origin, got, want)
+		}
 	}
 }

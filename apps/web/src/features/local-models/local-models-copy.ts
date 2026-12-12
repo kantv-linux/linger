@@ -514,26 +514,31 @@ const libraryUnavailable = {
     body: m.libraryToolFailedBody,
     title: m.libraryToolFailedTitle,
   },
-  TOOL_NOT_INSTALLED: {
-    body: m.libraryToolNotInstalledBody,
-    title: m.libraryToolNotInstalledTitle,
-  },
-} satisfies Record<
-  Schemas["LocalModelsViewUnavailableReason"]["code"],
-  { body: Message<string>; title: Message }
+} satisfies Partial<
+  Record<
+    Schemas["LocalModelsViewUnavailableReason"]["code"],
+    { body: Message<string>; title: Message }
+  >
 >;
 
-/** Why a Computer reports no model library. */
+/**
+ * Why a Computer reports no model library. TOOL_NOT_INSTALLED carries no
+ * notice: the model-file entry on this page is how a model gets onto this
+ * Computer, and pointing at an installer that may not exist sends the user
+ * away from it.
+ */
 export function libraryUnavailableCopy(
   code: Schemas["LocalModelsViewUnavailableReason"]["code"] | undefined,
   computer: string,
   t: Translate,
 ) {
+  if (code === "TOOL_NOT_INSTALLED") return undefined;
   const copy =
     code && Object.hasOwn(libraryUnavailable, code)
       ? libraryUnavailable[code]
-      : libraryUnavailable.NOT_REPORTED;
-  return { body: t(copy.body), title: t(copy.title, { computer }) };
+      : undefined;
+  const resolved = copy ?? libraryUnavailable.NOT_REPORTED;
+  return { body: t(resolved.body), title: t(resolved.title, { computer }) };
 }
 
 export { engineBadgeCopy };

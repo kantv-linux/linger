@@ -1279,11 +1279,6 @@ describe("LocalModelsPage", () => {
 
   it.each([
     [
-      "TOOL_NOT_INSTALLED",
-      "Local models aren't set up on lab-118",
-      "Run Quick Install",
-    ],
-    [
       "TOOL_FAILED",
       "Couldn't read the local models on lab-118",
       "didn't answer",
@@ -1321,6 +1316,25 @@ describe("LocalModelsPage", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  it("says nothing when local models are not set up", async () => {
+    await renderPage(
+      setup([
+        labView({
+          available: false,
+          models: [],
+          pools: [],
+          reason: { code: "TOOL_NOT_INSTALLED", detail: "raw tool output" },
+        }),
+      ]),
+    );
+    await screen.findByRole("heading", { name: "Models" });
+    // The model-file entry above is how a model gets here; an installer this
+    // product may not have would only send the user away from it.
+    expect(screen.queryByText(/Quick Install/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/aren't set up/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/raw tool output/u)).not.toBeInTheDocument();
+  });
 
   it("sends a Tenant without Computers to Computers", async () => {
     await renderPage(setup([], []));
@@ -2143,6 +2157,70 @@ describe("Model source", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens on Local model for a capable Computer without a source in use", async () => {
+    const fixture = setup([labView()]);
+    withSource(fixture, unconfigured);
+    await renderPage(fixture);
+
+    const tabs = await screen.findByRole("tablist", { name: "Model source" });
+    expect(
+      within(tabs).getByRole("tab", { name: "Local model", selected: true }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens on BYOK when this Computer has no local model tools", async () => {
+    const fixture = setup([
+      labView({
+        available: false,
+        models: [],
+        pools: [],
+        reason: { code: "TOOL_NOT_INSTALLED" },
+      }),
+    ]);
+    withSource(fixture, unconfigured);
+    await renderPage(fixture);
+
+    const tabs = await screen.findByRole("tablist", { name: "Model source" });
+    expect(
+      within(tabs).getByRole("tab", { name: /BYOK/u, selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("API URL")).toBeVisible();
+    // The URL field guides people to an existing OpenAI-compatible server,
+    // including one on the computer itself.
+    expect(
+      screen.getByText(/127\.0\.0\.1:8125\/v1\/chat\/completions/u),
+    ).toBeVisible();
+  });
+
+  it("opens on BYOK when the Computer has no supported GPU for local models", async () => {
+    const amdView = labView({
+      models: [
+        modelView(
+          localModel({
+            availability: {
+              downloadable: false,
+              reason: { code: "GPU_UNSUPPORTED", gpu_vendor: "amd" },
+            },
+            fit: "none",
+            id: "qwen3.8-27b:UD-IQ3_S",
+            name: "Qwen3.8 27B",
+            pool: undefined,
+          }),
+        ),
+      ],
+      pools: [],
+    });
+    const fixture = setup([amdView]);
+    withSource(fixture, unconfigured);
+    await renderPage(fixture);
+
+    const tabs = await screen.findByRole("tablist", { name: "Model source" });
+    expect(
+      within(tabs).getByRole("tab", { name: /BYOK/u, selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("API URL")).toBeVisible();
+  });
+
   it("reserves the model source tabs slot and defers mount memory refresh while model-source is pending", async () => {
     const fixture = setup([labView()]);
     let releaseSource!: (response: Response) => void;
@@ -2242,7 +2320,7 @@ describe("Model source", () => {
 
     expect(
       await screen.findByText(
-        "Pi Agents now use BYOK · vendor/model. 2 Agents were moved. 1 task was ended.",
+        "Now using BYOK vendor/model. 2 Agents were moved. 1 task was ended.",
       ),
     ).toBeInTheDocument();
     expect(switches).toHaveLength(2);
@@ -2304,7 +2382,7 @@ describe("Model source", () => {
 
     expect(
       await screen.findByText(
-        "Agents now use BYOK · vendor/model. 2 Agents were moved. 1 task was ended.",
+        "Now using BYOK vendor/model. 2 Agents were moved. 1 task was ended.",
       ),
     ).toBeInTheDocument();
   });

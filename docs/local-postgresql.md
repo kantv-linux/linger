@@ -9,7 +9,8 @@ template, `pnpm dev`, and the optional LiveKit server.
 The default database is
 `postgres://simplexai:simplexai@localhost:5432/simplexai_dev`. If you use
 another one, set `TEAMHUB_DATABASE_URL` in `.env`; the role, database, and
-extension below match the default.
+extension below match the default. `scripts/build.sh run` provisions the
+default database automatically, as in Option D.
 
 ## Option A: only the Compose database
 

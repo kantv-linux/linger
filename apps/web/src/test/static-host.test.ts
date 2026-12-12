@@ -667,6 +667,51 @@ describe("Web service proxy", () => {
   });
 });
 
+describe("Web local-model runtime routes", () => {
+  const headers = { "x-linger-local-model": "1" };
+
+  it("reports this computer's hardware only to this machine's browser", async () => {
+    expect(
+      (await fetch(`${baseUrl}/api/local-model/host`, { headers })).status,
+    ).toBe(200);
+    const body = await (
+      await fetch(`${baseUrl}/api/local-model/host`, { headers })
+    ).json();
+    expect(typeof body.cores).toBe("number");
+    expect(typeof body.memory_bytes).toBe("number");
+    expect(Array.isArray(body.gpus)).toBe(true);
+    expect(body.cpu_budget).toHaveProperty("ok");
+    // No custom header means a page on another origin could not have sent it.
+    expect((await fetch(`${baseUrl}/api/local-model/host`)).status).toBe(403);
+  });
+
+  it("refuses a model path that is not an absolute .gguf file", async () => {
+    const response = await fetch(`${baseUrl}/api/local-model/serve`, {
+      body: JSON.stringify({ gguf_path: "models/weights.gguf" }),
+      headers: { ...headers, "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/absolute path/u);
+  });
+
+  it("names the missing engine when the tree carries no llama-server", async () => {
+    const state = await mkdtemp(join(tmpdir(), "linger-static-host-state-"));
+    vi.stubEnv("LINGER_STATE_DIR", state);
+    vi.stubEnv("LINGER_LLAMA_BIN", join(state, "absent", "llama-server"));
+    const model = join(fixtureRoot, "weights.gguf");
+    await writeFile(model, "gguf");
+    const response = await fetch(`${baseUrl}/api/local-model/serve`, {
+      body: JSON.stringify({ gguf_path: model }),
+      headers: { ...headers, "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toMatch(/llama-server not found/u);
+    await rm(state, { force: true, recursive: true });
+  });
+});
+
 async function listen(target: Server) {
   await new Promise<void>((resolve, reject) => {
     target.once("error", reject);

@@ -343,6 +343,112 @@ func newPersistentSessionEnv(t *testing.T) *testEnv {
 	return newPersistentSessionEnvWithConfig(t, config.ForTest())
 }
 
+// TestLocalLoopbackSessionMintsTheOwnerSession covers the browser on this
+// computer signing in without the owner's password: the resolved client must be
+// loopback and the Origin must be this server's Web UI, and the minted Session
+// is the owner's with the local installation's long lifetime.
+func TestLocalLoopbackSessionMintsTheOwnerSession(t *testing.T) {
+	allowParallelIntegrationTest(t)
+
+	const origin = "http://localhost:3000"
+	localEnv := newPersistentSessionEnvWithConfig(t, config.ForTest(func(c *config.Config) {
+		c.PublicWebURL = origin
+		c.LocalIdentityKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
+	}))
+
+	post := func(requestOrigin string) (int, http.Header, []byte) {
+		t.Helper()
+		request, err := http.NewRequest(http.MethodPost, localEnv.server.URL+"/v0/local/loopback-session", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if requestOrigin != "" {
+			request.Header.Set("Origin", requestOrigin)
+		}
+		response, err := newClient(t).Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.StatusCode, response.Header, body
+	}
+
+	status, headers, body := post(origin)
+	if status != http.StatusOK {
+		t.Fatalf("POST /v0/local/loopback-session status=%d body=%s", status, body)
+	}
+	if got := headers.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control=%q want no-store", got)
+	}
+	var sessionResp struct {
+		ExpiresAt time.Time `json:"expires_at"`
+		Identity  struct {
+			Account struct {
+				Email string `json:"email"`
+			} `json:"account"`
+		} `json:"identity"`
+	}
+	if err := json.Unmarshal(body, &sessionResp); err != nil {
+		t.Fatalf("decode loopback session: %v body=%s", err, body)
+	}
+	if sessionResp.Identity.Account.Email != "alice@example.com" {
+		t.Fatalf("email=%q want the owner account's", sessionResp.Identity.Account.Email)
+	}
+	if sessionResp.ExpiresAt.Before(time.Now().UTC().Add(9 * 365 * 24 * time.Hour)) {
+		t.Fatalf("loopback session expires_at=%s want the local installation's lifetime", sessionResp.ExpiresAt)
+	}
+	setCookie := headers.Get("Set-Cookie")
+	if !strings.Contains(setCookie, "HttpOnly") {
+		t.Fatalf("missing HttpOnly cookie: %q", setCookie)
+	}
+
+	// The minted cookie signs the browser in like a password login's.
+	client := newClient(t)
+	request, err := http.NewRequest(http.MethodPost, localEnv.server.URL+"/v0/local/loopback-session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", origin)
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	status, _, body = localEnv.request(client, http.MethodGet, "/v0/session", nil, "")
+	if status != http.StatusOK {
+		t.Fatalf("GET /v0/session with the loopback cookie status=%d body=%s", status, body)
+	}
+
+	// A page of another site that a DNS-rebinding attack pointed at this port,
+	// and a request without an Origin header, must not mint a session.
+	for _, refused := range []string{"https://evil.example.com", "http://evil.example.com:8080", ""} {
+		status, _, body = post(refused)
+		if status != http.StatusNotFound {
+			t.Fatalf("origin %q status=%d want 404 body=%s", refused, status, body)
+		}
+	}
+
+	// Non-local deployments (no LocalIdentityKey) must return 404.
+	remoteEnv := newPersistentSessionEnv(t)
+	request, err = http.NewRequest(http.MethodPost, remoteEnv.server.URL+"/v0/local/loopback-session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", origin)
+	response, err = newClient(t).Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("remote POST /v0/local/loopback-session status=%d want 404", response.StatusCode)
+	}
+}
+
 func newPersistentSessionEnvWithConfig(t *testing.T, settings config.Config, options ...appOption) *testEnv {
 	t.Helper()
 	databaseURL := newIntegrationDatabase(t)

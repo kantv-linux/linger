@@ -516,7 +516,7 @@ export function ByokPanel({
             {t(m.byokUrl)}
           </label>
           <input
-            aria-describedby={urlInvalid ? urlHintId : undefined}
+            aria-describedby={urlHintId}
             aria-invalid={urlInvalid || undefined}
             autoComplete="off"
             className={cn(
@@ -540,7 +540,11 @@ export function ByokPanel({
             <p className="mt-1.5 text-xs text-destructive" id={urlHintId}>
               {t(m.byokUrlInvalid)}
             </p>
-          ) : null}
+          ) : (
+            <p className="mt-1.5 text-xs text-muted-foreground" id={urlHintId}>
+              {t(m.byokUrlHint)}
+            </p>
+          )}
         </div>
 
         <div>

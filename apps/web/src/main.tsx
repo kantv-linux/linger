@@ -18,7 +18,7 @@ import "@/app/globals.css";
 import { loadHanFont } from "@/app/han-font";
 import { installVitePreloadRecovery } from "@/app/vite-preload-recovery";
 import { DesktopConnectorReturn } from "@/features/apps/desktop-connector-return";
-import { trySilentDesktopLocalSignIn } from "@/features/auth/desktop-local-account";
+import { trySilentLocalSignIn } from "@/features/auth/local-sign-in";
 import { createBrowserTeamHubRuntime } from "@/features/teamhub/browser-teamhub-runtime";
 import { teamHubData } from "@/features/teamhub/teamhub-api";
 import { TeamHubRuntimeProvider } from "@/features/teamhub/teamhub-runtime";
@@ -92,7 +92,7 @@ async function startBrowserApp() {
       await teamHubData(runtime.client.api.GET("/v0/session"));
     },
     queryClient,
-    recoverSession: trySilentDesktopLocalSignIn,
+    recoverSession: () => trySilentLocalSignIn(runtime.client),
   });
 
   startTeamHubSessionActivity({

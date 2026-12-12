@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/config"
@@ -62,4 +63,33 @@ func isPrivateNetworkOrigin(origin string) bool {
 	}
 	ip := net.ParseIP(hostname)
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
+}
+
+// webOriginAllowed reports whether origin is one this server's Web UI is served
+// under: the address WEB_PUBLIC_ORIGIN names, or a loopback address, because a
+// browser on this computer may open the Web UI as localhost or 127.0.0.1 while
+// WEB_PUBLIC_ORIGIN names another address of this machine. Other origins are
+// refused here even though cors() reflects more of them: a Session mint is a
+// grant, so a page of another machine on the same network, or of a site a
+// DNS-rebinding attack pointed at this port, must not ask for one.
+func (a *App) webOriginAllowed(origin string) bool {
+	canonicalOrigins, err := config.ParseCORSAllowedOrigins(origin)
+	if err != nil || len(canonicalOrigins) != 1 {
+		return false
+	}
+	canonical := canonicalOrigins[0]
+	return canonical == a.cfg.PublicWebURL || isLoopbackOrigin(canonical)
+}
+
+func isLoopbackOrigin(origin string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	hostname := parsed.Hostname()
+	if strings.EqualFold(hostname, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(hostname)
+	return ip != nil && ip.IsLoopback()
 }

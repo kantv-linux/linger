@@ -845,6 +845,14 @@ func extractByokModelRows(doc map[string]any) []wire.ByokModelListModelsItem {
 				break
 			}
 		}
+		if item.ContextWindow == nil {
+			// llama.cpp reports the served context window as meta.n_ctx.
+			if meta, ok := row["meta"].(map[string]any); ok {
+				if value, ok := parsePositiveUint64(meta["n_ctx"], maxByokContextWindow); ok {
+					item.ContextWindow = &value
+				}
+			}
+		}
 		models = append(models, item)
 	}
 	return models

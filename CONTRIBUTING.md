@@ -7,7 +7,10 @@ changes are reviewed. Repository-wide conventions live in
 
 ## Prerequisites
 
-- Node.js 26.5.x (see `.node-version`) and pnpm 11.7.0
+- Node.js 26.5.x (see `.node-version`) and pnpm 11.7.0 (`./scripts/build.sh
+preflight` installs a missing pnpm 11.7.0 for you — `npm -g` when possible,
+  otherwise `~/.local/bin` without sudo; it appends that directory to `PATH`
+  so it never shadows system commands)
 - Go 1.26.5
 - PostgreSQL 17 with the pgvector extension, running on your machine
 - FFmpeg (`ffmpeg` and `ffprobe` on `PATH`) if you work on voice recording

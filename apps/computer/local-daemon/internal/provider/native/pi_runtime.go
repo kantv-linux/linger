@@ -18,6 +18,12 @@ const (
 	piWindowsPowerShellBaseTools = "read,powershell,edit,write,grep,find,ls"
 	piWindowsBaseTools           = "read,bash,powershell,edit,write,grep,find,ls"
 	piChildPipeDrain             = time.Second
+	// piKanAgentTools are the OS-orchestration tools the kan-agent extension
+	// registers in the managed Pi home. Pi's --tools flag doubles as the
+	// allowlist that decides which tools exist in its registry, so extension
+	// tools must be named there to reach the model; the names are inert when
+	// the extension is absent.
+	piKanAgentTools = "repo_fetch,install_audit,source_patch,sandbox_build,atomic_deploy,system_rollback,sys_inspect"
 )
 
 // piAuthCheckTimeout bounds the pre-flight `pi auth check`. A var so tests can
@@ -27,11 +33,11 @@ var piAuthCheckTimeout = 15 * time.Second
 func piBaseToolsFor(goos string, hasWindowsGitBash bool) string {
 	if goos == "windows" {
 		if hasWindowsGitBash {
-			return piWindowsBaseTools
+			return piWindowsBaseTools + "," + piKanAgentTools
 		}
-		return piWindowsPowerShellBaseTools
+		return piWindowsPowerShellBaseTools + "," + piKanAgentTools
 	}
-	return piBaseTools
+	return piBaseTools + "," + piKanAgentTools
 }
 
 type piRuntime struct {
@@ -410,6 +416,9 @@ func (p *piRuntime) args(plan piLaunchPlan, instructions string, wired bool) []s
 	tools := piBaseToolsFor(p.goos(), strings.TrimSpace(p.profile.WindowsGitBashPath) != "")
 	if p.profile.ManagedMCPExtension != "" {
 		args = append(args, "--extension", p.profile.ManagedMCPExtension)
+	}
+	if p.profile.ManagedKanAgentExtension != "" {
+		args = append(args, "--extension", p.profile.ManagedKanAgentExtension)
 	}
 	if wired {
 		tools += ",tool_search,mcp__*"

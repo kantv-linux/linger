@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { defineGlobalProperty } from "@/test/global-properties";
+
 import { Select, SelectItem } from "./select";
 import { SelectPopup } from "./select-popup";
 import { selectPopupFrame, selectPopupPosition } from "./select-popup-layout";
@@ -383,16 +385,8 @@ describe("Select", () => {
 
   it("anchors wide option popups to the trigger right edge without overflowing the viewport", () => {
     const triggerRef = createRef<HTMLButtonElement>();
-    const originalInnerWidth = window.innerWidth;
-    const originalInnerHeight = window.innerHeight;
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      value: 1280,
-    });
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 860,
-    });
+    defineGlobalProperty(window, "innerWidth", { value: 1280 });
+    defineGlobalProperty(window, "innerHeight", { value: 860 });
     const offsetWidthSpy = vi
       .spyOn(HTMLElement.prototype, "offsetWidth", "get")
       .mockReturnValue(420);
@@ -437,14 +431,6 @@ describe("Select", () => {
       expect((portal as HTMLElement).style.maxWidth).toBe("1264px");
     } finally {
       offsetWidthSpy.mockRestore();
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: originalInnerHeight,
-      });
     }
   });
 });

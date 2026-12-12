@@ -9,7 +9,9 @@ if [[ "${LINGER_LOCAL_COMPUTER_ENV_LOADED:-0}" != "1" ]]; then
   exec node "$ROOT/scripts/with-local-env.mjs" --optional -- bash "$0" "$@"
 fi
 
-DISPLAY_NAME="${LINGER_LOCAL_COMPUTER_DISPLAY_NAME:-$(hostname -s)}"
+# `hostname -s` is not POSIX and GNU coreutils' hostname rejects it; take the
+# short name from the portable form instead.
+DISPLAY_NAME="${LINGER_LOCAL_COMPUTER_DISPLAY_NAME:-$(hostname | cut -d. -f1)}"
 TEAMHUB_URL="${TEAMHUB_BASE_URL:-http://127.0.0.1:8080}"
 OWNER_FILE="${LINGER_LOCAL_OWNER_FILE:-$ROOT/.linger-runtime/local-owner.json}"
 WORKSPACE_PATH="${LINGER_LOCAL_COMPUTER_WORKSPACE:-$ROOT}"

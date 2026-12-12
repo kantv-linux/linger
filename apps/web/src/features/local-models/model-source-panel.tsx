@@ -46,10 +46,38 @@ const modes: readonly ModelSourceMode[] = ["local", "byok"];
 export function activeSourceLabel(status: ModelSourceStatus, t: Translate) {
   const runtime = modelSourceRuntimeLabels[status.runtime];
   if (status.mode === "byok")
-    return t(m.sourceByok, { model: status.byok.model_id ?? runtime });
+    return t(isOwnModelSource(status) ? m.sourceByom : m.sourceByok, {
+      model: status.byok.model_id ?? runtime,
+    });
   if (status.mode === "subscription")
     return t(m.sourceSubscription, { runtime });
   return t(m.modeLocal);
+}
+
+/**
+ * The Computer serves its own model file from its own loopback interface: the
+ * user brought the model, not a key — BYOM. Anything else, a LAN box or a
+ * cloud API, is an endpoint the user brings a key to — BYOK.
+ */
+function isOwnModelSource(status: ModelSourceStatus): boolean {
+  return isLoopbackUrl(status.byok.base_url);
+}
+
+function isLoopbackUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  let host: string;
+  try {
+    host = new URL(value).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return (
+    host === "localhost" ||
+    host === "::1" ||
+    host === "[::1]" ||
+    host === "127.0.0.1" ||
+    host.startsWith("127.")
+  );
 }
 
 export interface ModelSourceSwitcher {
@@ -188,11 +216,8 @@ function switchedNotice(view: ModelSourceView, t: Translate) {
   if (!view.status) return t(m.switched);
   const updated = view.updated_agent_count ?? 0;
   const ended = view.terminated_run_count ?? 0;
-  const piScoped = isPiScopedSwitch(view.status.mode, view.status.direct_pi);
   const parts = [
-    t(piScoped ? m.agentsNowUse : m.agentsNowUseAll, {
-      source: activeSourceLabel(view.status, t),
-    }),
+    t(m.agentsNowUse, { source: activeSourceLabel(view.status, t) }),
   ];
   if (updated) parts.push(t(m.agentsMoved, { count: updated }));
   if (ended) parts.push(t(m.tasksEnded, { count: ended }));

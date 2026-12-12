@@ -84,3 +84,41 @@ func (a *App) createLocalSession(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	a.writeAuthenticatedSession(c, http.StatusOK, session, token)
 }
+
+// createLocalLoopbackSession mints a Session for the local installation's owner
+// account for the browser on this computer, which never sees the owner's
+// password. The resolved client address must be loopback and the Origin must be
+// this server's Web UI, so a page of another site that a DNS-rebinding attack
+// pointed at this port cannot mint one, and a browser on another machine of the
+// same network is answered 404 like a non-local deployment.
+func (a *App) createLocalLoopbackSession(c *gin.Context) {
+	if a.cfg.LocalIdentityKey == "" {
+		a.writeError(c, http.StatusNotFound, "NOT_FOUND", "not a local installation")
+		return
+	}
+	if !isLoopbackAddress(c.GetString(clientAddressKey)) {
+		a.writeError(c, http.StatusNotFound, "NOT_FOUND", "the request did not come from this computer")
+		return
+	}
+	if !a.webOriginAllowed(c.GetHeader("Origin")) {
+		a.writeError(c, http.StatusNotFound, "NOT_FOUND", "the request's origin is not this server's Web UI")
+		return
+	}
+	token := make([]byte, 32)
+	if _, err := rand.Read(token); err != nil {
+		a.internalError(c, "generate session token", err)
+		return
+	}
+	expiresAt := time.Now().UTC().Add(a.cfg.EffectiveSessionTTL())
+	session, err := a.sessions.CreateLocalOwnerSession(c.Request.Context(), tokenDigest(token), expiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		a.writeError(c, http.StatusNotFound, "NOT_FOUND", "owner account is not provisioned")
+		return
+	}
+	if err != nil {
+		a.internalError(c, "create local session", err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	a.writeAuthenticatedSession(c, http.StatusOK, session, token)
+}

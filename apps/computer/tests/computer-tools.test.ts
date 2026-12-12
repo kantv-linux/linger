@@ -82,7 +82,7 @@ it("keeps Pi's public MCP extension bound to private Operation proxies", async (
 }, 30_000);
 
 it.skipIf(process.platform === "win32")(
-  "refuses a bash call the Daemon's shell-text-hook refuses",
+  "repairs a bash call's corruptible TeamHub text and refuses the rest",
   async () => {
     const root = await mkdtemp(path.join(tmpdir(), "linger-pi-shell-text-"));
     try {
@@ -94,7 +94,7 @@ let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
   const { tool_input } = JSON.parse(input);
-  if (process.argv[2] !== "shell-text-hook" || !tool_input.command.includes("$1")) process.exit(0);
+  if (process.argv[2] !== "shell-text-hook" || !/"[^"]*(?:\`|\\$\\d)/u.test(tool_input.command)) process.exit(0);
   process.stderr.write("Not run: use a quoted heredoc\\n");
   process.exit(2);
 });
@@ -108,16 +108,25 @@ process.stdin.on("end", () => {
           "--eval",
           `
       import assert from "node:assert/strict";
-      import { refuseRewrittenShellText } from ${JSON.stringify(new URL("../tools/pi-mcp.mjs", import.meta.url).href)};
+      import { refuseRewrittenShellText, repairTeamHubShellText } from ${JSON.stringify(new URL("../tools/pi-mcp.mjs", import.meta.url).href)};
       const hook = ${JSON.stringify(hook)};
       const bash = (command) => ({ toolName: "bash", input: { command } });
-      assert.deepEqual(
-        await refuseRewrittenShellText(bash('teamhub message send --content "Quote: $180"'), hook),
-        { block: true, reason: "Not run: use a quoted heredoc" },
-      );
-      assert.equal(await refuseRewrittenShellText(bash('teamhub message send --content "Total $TOTAL"'), hook), undefined);
+      const dollars = bash('teamhub message send --content "Quote: $180"');
+      assert.equal(await refuseRewrittenShellText(dollars, hook), undefined);
+      assert.equal(dollars.input.command, "teamhub message send --content 'Quote: $180'");
+      const ticks = bash("teamhub message send --content \\"run \\x60npm test\\x60 first\\"");
+      assert.equal(await refuseRewrittenShellText(ticks, hook), undefined);
+      assert.equal(ticks.input.command, "teamhub message send --content 'run \\x60npm test\\x60 first'");
+      const expanded = bash('teamhub message send --content "Total $TOTAL"');
+      assert.equal(await refuseRewrittenShellText(expanded, hook), undefined);
+      assert.equal(expanded.input.command, 'teamhub message send --content "Total $TOTAL"');
       assert.equal(await refuseRewrittenShellText(bash('teamhub message send --content "Done."'), hook), undefined);
       assert.equal(await refuseRewrittenShellText({ toolName: "read", input: { path: "$1" } }, hook), undefined);
+      assert.equal(repairTeamHubShellText('teamhub message send --content "a\\\\b\\x60c"'), null);
+      assert.deepEqual(
+        await refuseRewrittenShellText(bash('teamhub message send --content "a\\\\b\\x60c"'), hook),
+        { block: true, reason: "Not run: use a quoted heredoc" },
+      );
       assert.deepEqual(
         await refuseRewrittenShellText({ toolName: "powershell", input: { command: 'teamhub message send --content "Quote: $180"' } }, hook),
         { block: true, reason: "Not run: use a quoted heredoc" },
@@ -1342,7 +1351,7 @@ it.skipIf(process.platform === "win32")(
     try {
       const hook = path.join(root, "daemon.mjs");
       const recorded = path.join(root, "command");
-      const original = 'teamhub message send --content "Quote: $180"';
+      const original = 'teamhub message send --content "a\\b`c"';
       await writeFile(
         hook,
         `#!${process.execPath}

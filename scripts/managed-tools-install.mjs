@@ -26,6 +26,28 @@ import { NODE_RUNTIME_VERSION } from "./local-computer-node-distributions.mjs";
 import { writeManagedToolsLaunchers } from "./managed-tools-launchers.mjs";
 
 const tools = ["teamhub", "lev8"];
+
+// The managed tools run under this process's Node (the runtime launches them
+// with process.execPath), so its ABI must match the pinned runtime: the same
+// major, at or above the pinned version. An exact version match would reject
+// the patch and minor updates of the same major that engines allows.
+function nodeCompatible() {
+  const running = process.versions.node.split(".").map(Number);
+  const pinned = NODE_RUNTIME_VERSION.split(".").map(Number);
+  return (
+    running[0] === pinned[0] &&
+    (running[1] > pinned[1] ||
+      (running[1] === pinned[1] && running[2] >= pinned[2]))
+  );
+}
+
+function requireCompatibleNode() {
+  if (!nodeCompatible())
+    throw new Error(
+      `Managed tools require Node ${NODE_RUNTIME_VERSION} or newer ${NODE_RUNTIME_VERSION.split(".")[0]}.x`,
+    );
+}
+
 async function collectChildren(pid, descendants) {
   if (!pid) return;
   if (process.platform === "darwin") {
@@ -61,15 +83,41 @@ async function collectChildren(pid, descendants) {
   const children = await readFile(
     `/proc/${pid}/task/${pid}/children`,
     "utf8",
-  ).catch(() => "");
-  for (const childPid of children
-    .trim()
-    .split(/\s+/u)
-    .filter(Boolean)
-    .map(Number)) {
-    if (descendants.has(childPid)) continue;
-    descendants.add(childPid);
-    await collectChildren(childPid, descendants);
+  ).catch(() => null);
+  if (children !== null) {
+    for (const childPid of children
+      .trim()
+      .split(/\s+/u)
+      .filter(Boolean)
+      .map(Number)) {
+      if (descendants.has(childPid)) continue;
+      descendants.add(childPid);
+      await collectChildren(childPid, descendants);
+    }
+    return;
+  }
+  // Kernels without CONFIG_PROC_CHILDREN have no .../children file; walk the
+  // same parent-child links from /proc/*/stat instead.
+  const childrenByParent = new Map();
+  for (const entry of await readdir("/proc").catch(() => [])) {
+    if (!/^\d+$/u.test(entry)) continue;
+    const stat = await readFile(`/proc/${entry}/stat`, "utf8").catch(() => "");
+    // stat is "pid (comm) state ppid ...", and comm may itself contain ") ".
+    const close = stat.lastIndexOf(")");
+    if (close < 0) continue;
+    const parentPid = Number(stat.slice(close + 2).split(" ")[1]);
+    if (!Number.isSafeInteger(parentPid)) continue;
+    const siblings = childrenByParent.get(parentPid) ?? [];
+    siblings.push(Number(entry));
+    childrenByParent.set(parentPid, siblings);
+  }
+  const pending = [pid];
+  while (pending.length > 0) {
+    for (const childPid of childrenByParent.get(pending.pop()) ?? []) {
+      if (childPid === pid || descendants.has(childPid)) continue;
+      descendants.add(childPid);
+      pending.push(childPid);
+    }
   }
 }
 function commandOutput(command, arguments_, cwd, timeoutMs = 15_000) {
@@ -459,7 +507,7 @@ export function createManagedToolsInstaller({
       manifest.schema !== 1 ||
       manifest.release_id !== id ||
       manifest.node?.version !== NODE_RUNTIME_VERSION ||
-      process.versions.node !== NODE_RUNTIME_VERSION
+      !nodeCompatible()
     )
       throw new Error("Invalid release manifest or incompatible Node version");
     for (const tool of tools) {
@@ -542,8 +590,7 @@ export function createManagedToolsInstaller({
       if (!entry.isDirectory())
         throw unmanaged("Managed installation directory must not be a symlink");
     }
-    if (process.versions.node !== NODE_RUNTIME_VERSION)
-      throw new Error(`Managed tools require Node ${NODE_RUNTIME_VERSION}`);
+    requireCompatibleNode();
     const current = await verified(await readPointer("current"));
     if (
       current &&
@@ -567,8 +614,7 @@ export function createManagedToolsInstaller({
     releaseId(id);
     return locked(async () => {
       const platform = await detectPlatform();
-      if (process.versions.node !== NODE_RUNTIME_VERSION)
-        throw new Error(`Managed tools require Node ${NODE_RUNTIME_VERSION}`);
+      requireCompatibleNode();
       const current = await readPointer("current");
       const previous = await readPointer("previous");
       if (useCurrent) {

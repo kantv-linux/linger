@@ -8,9 +8,18 @@ import { fileURLToPath, URL } from "node:url";
 import Negotiator from "negotiator";
 import sirv from "sirv";
 
+import {
+  cpuInferenceBudget,
+  ensureLocalModelServer,
+  formatBytes,
+  readHostInfo,
+  resolveStateDir,
+} from "./local-model-host.mjs";
+
 const reservedPathPrefixes = [
   "/__internal",
   "/api/agent",
+  "/api/local-model",
   "/assets",
   "/brand",
   "/collaboration",
@@ -141,6 +150,107 @@ function readJsonBody(request, maxBytes = 16 * 1024) {
     });
     request.on("error", rejectBody);
   });
+}
+
+/**
+ * A local-model call must come from this machine's own browser. The custom
+ * header is the CSRF guard: a page on another origin cannot set one without a
+ * CORS preflight this host never answers.
+ */
+function isLocalModelCall(request) {
+  const remote = request.socket?.remoteAddress ?? "";
+  if (remote && !isLoopbackAddress(remote)) return false;
+  const provided = request.headers["x-linger-local-model"];
+  return provided === "1" || provided === "true";
+}
+
+function respondLocalModel(response, statusCode, body) {
+  response.statusCode = statusCode;
+  response.setHeader("cache-control", "no-store");
+  response.setHeader("content-type", "application/json; charset=utf-8");
+  response.end(JSON.stringify(body));
+}
+
+async function handleLocalModel(request, response, pathname) {
+  const stateDir = resolveStateDir(process.env);
+
+  if (request.method === "GET" || request.method === "HEAD") {
+    const info = readHostInfo();
+    respondLocalModel(response, 200, {
+      ok: true,
+      cpu_model: info.cpuModel,
+      cores: info.cores,
+      avx2: info.flags.includes("avx2"),
+      avx512: info.flags.includes("avx512f"),
+      memory_bytes: info.memTotalBytes,
+      memory: formatBytes(info.memTotalBytes),
+      gpus: info.gpus,
+      cpu_budget: cpuInferenceBudget(info),
+    });
+    return;
+  }
+
+  if (request.method !== "POST" || !pathname.endsWith("/serve")) {
+    respondLocalModel(response, 405, {
+      ok: false,
+      error: "method_not_allowed",
+    });
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(request);
+  } catch {
+    respondLocalModel(response, 400, { ok: false, error: "invalid_json" });
+    return;
+  }
+  const modelPath =
+    typeof body?.gguf_path === "string" ? body.gguf_path.trim() : "";
+  if (!isAbsolute(modelPath) || !/\.gguf$/i.test(modelPath)) {
+    respondLocalModel(response, 400, {
+      ok: false,
+      error: "gguf_path must be an absolute path to a .gguf file",
+    });
+    return;
+  }
+  const enableGpu = body?.enable_gpu === true;
+
+  try {
+    const served = await ensureLocalModelServer({
+      enableGpu,
+      modelPath: resolve(modelPath),
+      stateDir,
+    });
+    respondLocalModel(response, 200, {
+      ok: true,
+      // The model source this computer should be switched to, so Settings does
+      // not have to send the user to the BYOK form.
+      model_source: {
+        mode: "byok",
+        runtime: "pi",
+        byok: {
+          base_url: served.baseUrl,
+          path: "/v1",
+          endpoint: "/chat/completions",
+          protocol: "openai-chat",
+          model_id: served.alias,
+          ...(served.contextWindow
+            ? { context_window: served.contextWindow }
+            : {}),
+        },
+      },
+      model_id: served.alias,
+      model_path: served.modelPath,
+      context_window: served.contextWindow,
+      reused: served.reused,
+    });
+  } catch (error) {
+    respondLocalModel(response, 500, {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 function makeSirvHandler(staticRoot) {
@@ -275,6 +385,24 @@ export function createStaticHost({
           artifactId: activeArtifactId,
         }),
       );
+      return;
+    }
+
+    // Machine-local model runtime for Settings › Models: what this computer can
+    // run, and starting the bundled llama-server on a .gguf the user names. Only
+    // a call from this machine's own browser may do that.
+    if (
+      pathname === "/api/local-model" ||
+      pathname === "/api/local-model/host" ||
+      pathname === "/api/local-model/serve"
+    ) {
+      if (!isLocalModelCall(request)) {
+        response.statusCode = 403;
+        response.setHeader("content-type", "application/json; charset=utf-8");
+        response.end(JSON.stringify({ ok: false, error: "forbidden" }));
+        return;
+      }
+      await handleLocalModel(request, response, pathname);
       return;
     }
 
