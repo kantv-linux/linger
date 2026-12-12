@@ -79,6 +79,7 @@ func TestServicePostgreSQLBehavior(t *testing.T) {
 	})
 	t.Run("Room writes require the caller's matching Room Context", func(t *testing.T) {
 		fixture.assertRoomContextRequired(t, ctx)
+		fixture.assertRoomIdPassedAsThread(t, ctx)
 	})
 	t.Run("expired credential and inactive Agent fail closed", func(t *testing.T) {
 		fixture.assertCredentialLifecycle(t, ctx)
@@ -1263,6 +1264,32 @@ func (fixture *sendMessagePostgresFixture) assertRoomContextRequired(t *testing.
 	)
 	if result, err := fixture.service.Send(agentauth.WithTarget(ctx, "room", otherRoomID), fixture.metaContext.token, input); err != nil || !result.Accepted {
 		t.Fatalf("own Room Context write result=%+v error=%v", result, err)
+	}
+}
+
+// A Room id passed as --thread names the Room itself, so the reply belongs in
+// the Room rather than failing as an unknown Thread.
+func (fixture *sendMessagePostgresFixture) assertRoomIdPassedAsThread(t *testing.T, ctx context.Context) {
+	t.Helper()
+	input := fixture.newInput(
+		"room-id-as-thread", "thread:"+fixture.mainRoomID,
+		[]PreparedSegment{{Type: "text", Content: "reply through the Room"}},
+	)
+	result, err := fixture.service.Send(fixture.roomScope(ctx), fixture.metaContext.token, input)
+	if err != nil || !result.Accepted || result.Replay {
+		t.Fatalf("Room id as --thread result=%+v error=%v", result, err)
+	}
+	if result.InboxID != "room:"+fixture.mainRoomID {
+		t.Fatalf("Room id as --thread inbox=%q want %q", result.InboxID, "room:"+fixture.mainRoomID)
+	}
+	var roomID string
+	if err := fixture.pool.QueryRow(ctx, `
+		SELECT room_id FROM messages WHERE id=$1
+	`, result.MessageID).Scan(&roomID); err != nil {
+		t.Fatalf("read Room id as --thread message: %v", err)
+	}
+	if roomID != fixture.mainRoomID {
+		t.Fatalf("Room id as --thread landed in %q want %q", roomID, fixture.mainRoomID)
 	}
 }
 

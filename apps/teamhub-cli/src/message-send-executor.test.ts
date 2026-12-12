@@ -71,6 +71,78 @@ function result(body: FormData) {
   });
 }
 describe("atomic message resource execution", () => {
+  it("accepts a Room receipt for a Thread that names that Room", async () => {
+    const cwd = await root();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        accepted: true,
+        target: { type: "room", id: "room_example" },
+        inbox_id: "room:room_example",
+        message_id: "message_example",
+        resources: [],
+        duplicate_request: false,
+      }),
+    );
+    const transport = createTeamHubClient(
+      {
+        url: "https://example.test",
+        token: "th_agent_fixture",
+        identityKey: "test-identity",
+      },
+      { fetch: fetcher },
+    );
+    await expect(
+      executeMessageSend(
+        {
+          inbox_id: "thread:room_example",
+          message_segments: [{ type: "text", content: "On it" }],
+        },
+        {
+          client: transport,
+          cwd,
+          stateRoot: cwd,
+          operationId: "operation-healed",
+          target: { type: "thread", id: "room_example" },
+        },
+      ),
+    ).resolves.toMatchObject({ accepted: true });
+  });
+  it("rejects a receipt whose id is not the Thread it sent", async () => {
+    const cwd = await root();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        accepted: true,
+        target: { type: "room", id: "room_other" },
+        inbox_id: "room:room_other",
+        message_id: "message_example",
+        resources: [],
+        duplicate_request: false,
+      }),
+    );
+    const transport = createTeamHubClient(
+      {
+        url: "https://example.test",
+        token: "th_agent_fixture",
+        identityKey: "test-identity",
+      },
+      { fetch: fetcher },
+    );
+    await expect(
+      executeMessageSend(
+        {
+          inbox_id: "thread:room_example",
+          message_segments: [{ type: "text", content: "On it" }],
+        },
+        {
+          client: transport,
+          cwd,
+          stateRoot: cwd,
+          operationId: "operation-mismatch",
+          target: { type: "thread", id: "room_example" },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "invalid_response" });
+  });
   it("retains the operation ID when a successful message response is unreadable", async () => {
     const cwd = await root();
     const fetcher = vi

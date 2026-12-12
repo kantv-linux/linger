@@ -310,7 +310,16 @@ function validateResult(value: unknown, metadata?: Metadata): Json {
         : "room";
     const expectedID =
       expectedType === "room" ? actual : actual.slice(expectedType.length + 1);
-    if (value.target.type !== expectedType || value.target.id !== expectedID)
+    // TeamHub resolves a Room id passed as a Thread to that Room itself, so the
+    // receipt names a Room where this command named a Thread.
+    const healedToRoom =
+      expectedType === "thread" &&
+      value.target.type === "room" &&
+      value.target.id === expectedID;
+    if (
+      !healedToRoom &&
+      (value.target.type !== expectedType || value.target.id !== expectedID)
+    )
       throw failure();
     const expected = metadata.segments.flatMap((segment, index) =>
       segment.type === "text" || segment.type === "reference" ? [] : [index],
