@@ -982,7 +982,7 @@ Linger ${VERSION} — release tree (scripts/build.sh package)
   config/      VERSION, this note, optional linger.env
   LICENSE, NOTICE         Linger's license and notices (upstream, verbatim)
   LICENSE.llama.cpp       the bundled llama.cpp runtime's license (MIT)
-  linger.png              the logo (the desktop/dock icon entry points here)
+  linger.png              the logo (deploy.sh installs it as the linger icon)
 
 Runtime requirements:
   - Node.js on PATH (kan-linux ships it; this package bundles none)
@@ -996,6 +996,7 @@ EOF
     write_relocatable_launcher "${pkg_tree}/linger"
     write_browser_launcher "${pkg_tree}/linger-browser-launcher.sh"
     cp -a "${PROJECT_ROOT}/scripts/linger-browser-launcher-for-release.sh" "${pkg_tree}/linger-browser-launcher.sh"
+    cp -a "${PROJECT_ROOT}/scripts/linger-browser-stop-for-release.sh" "${pkg_tree}/linger-browser-stop.sh"
     cat > "${pkg_tree}/llm/README.txt" <<EOF
 Place exactly one .gguf model here and ./linger starts llama-server with it,
 or point Settings › Models at a .gguf anywhere on this machine — that is the

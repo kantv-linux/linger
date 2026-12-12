@@ -124,15 +124,23 @@ ensure_database
 
 # The desktop/dock icon runs the browser launcher by absolute path, so a copy
 # of this tree keeps its own entry beside the user's other applications.
+# Icon= is the theme name, not a tree path: a path goes dead when the tree
+# moves or its volume is gone, and this user entry overrides the image's
+# /usr/share/applications/linger.desktop (Icon=linger).
 applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-mkdir -p "${applications}"
+icons_dir="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
+mkdir -p "${applications}" "${icons_dir}"
+if [ -f "${TREE_DIR}/linger.png" ]; then
+    cp -f "${TREE_DIR}/linger.png" "${icons_dir}/linger.png"
+    log "icon installed to ${icons_dir}/linger.png"
+fi
 cat > "${applications}/linger.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Linger
 Comment=Linger for Kan-Linux
 Exec=${TREE_DIR}/linger-browser-launcher.sh
-Icon=${TREE_DIR}/linger.png
+Icon=linger
 Terminal=false
 Categories=Office;Network;
 EOF
