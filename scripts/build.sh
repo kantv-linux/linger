@@ -47,7 +47,7 @@ LOG_DIR="${RUNTIME_DIR}/logs"
 # from the upstream tree (whose workspace root carries a placeholder version).
 # It names the tree and its tarball (Linger-<version>-for-kanlinux) and is the
 # version a human reads off the tree: config/VERSION and the READMEs.
-LINGER_FOR_KANLINUX_VERSION="0.2.3"
+LINGER_FOR_KANLINUX_VERSION="0.2.4"
 VERSION="${LINGER_FOR_KANLINUX_VERSION}"
 # The release tree the package verb builds and the package_run/package_stop
 # verbs drive; one definition so the three cannot drift apart.
