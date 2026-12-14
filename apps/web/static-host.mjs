@@ -13,6 +13,7 @@ import {
   ensureLocalModelServer,
   formatBytes,
   readHostInfo,
+  recordedModel,
   resolveStateDir,
 } from "./local-model-host.mjs";
 
@@ -176,6 +177,7 @@ async function handleLocalModel(request, response, pathname) {
 
   if (request.method === "GET" || request.method === "HEAD") {
     const info = readHostInfo();
+    const recorded = recordedModel(stateDir);
     respondLocalModel(response, 200, {
       ok: true,
       cpu_model: info.cpuModel,
@@ -186,11 +188,65 @@ async function handleLocalModel(request, response, pathname) {
       memory: formatBytes(info.memTotalBytes),
       gpus: info.gpus,
       cpu_budget: cpuInferenceBudget(info),
+      ...(recorded
+        ? {
+            recorded_model: recorded.modelPath.split(/[\\/]/).pop(),
+            recorded_model_available: existsSync(recorded.modelPath),
+          }
+        : {}),
     });
     return;
   }
 
-  if (request.method !== "POST" || !pathname.endsWith("/serve")) {
+  if (request.method !== "POST") {
+    respondLocalModel(response, 405, {
+      ok: false,
+      error: "method_not_allowed",
+    });
+    return;
+  }
+
+  if (pathname.endsWith("/ensure")) {
+    const recorded = recordedModel(stateDir);
+    if (!recorded) {
+      respondLocalModel(response, 200, {
+        ok: true,
+        started: false,
+        reason: "no_recorded_model",
+      });
+      return;
+    }
+    if (!existsSync(recorded.modelPath)) {
+      respondLocalModel(response, 200, {
+        ok: true,
+        started: false,
+        reason: "model_file_missing",
+      });
+      return;
+    }
+    try {
+      const served = await ensureLocalModelServer({
+        enableGpu: recorded.enableGpu,
+        modelPath: recorded.modelPath,
+        stateDir,
+      });
+      respondLocalModel(response, 200, {
+        ok: true,
+        started: true,
+        model_id: served.alias,
+        base_url: served.baseUrl,
+        reused: served.reused,
+      });
+    } catch (error) {
+      respondLocalModel(response, 500, {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return;
+  }
+
+  if (!pathname.endsWith("/serve")) {
     respondLocalModel(response, 405, {
       ok: false,
       error: "method_not_allowed",
@@ -220,6 +276,7 @@ async function handleLocalModel(request, response, pathname) {
     const served = await ensureLocalModelServer({
       enableGpu,
       modelPath: resolve(modelPath),
+      replace: true,
       stateDir,
     });
     respondLocalModel(response, 200, {
@@ -394,7 +451,8 @@ export function createStaticHost({
     if (
       pathname === "/api/local-model" ||
       pathname === "/api/local-model/host" ||
-      pathname === "/api/local-model/serve"
+      pathname === "/api/local-model/serve" ||
+      pathname === "/api/local-model/ensure"
     ) {
       if (!isLocalModelCall(request)) {
         response.statusCode = 403;
@@ -685,6 +743,38 @@ export function createServiceProxy(routes) {
   };
 }
 
+/**
+ * Watch for a recorded model whose file is not on disk yet — a .gguf on a
+ * volume that mounts after the stack starts — and bring llama-server up when
+ * it appears. The boot-time `ensure` skips a missing file silently; this is
+ * what eventually serves it. Clears itself once the server is up.
+ */
+function armLocalModelRetry(stateDir) {
+  const recorded = recordedModel(stateDir);
+  if (!recorded) return;
+  let timer;
+  let consecutiveFailures = 0;
+  const tick = () => {
+    const current = recordedModel(stateDir);
+    if (!current) {
+      clearInterval(timer);
+      return;
+    }
+    if (!existsSync(current.modelPath)) return;
+    ensureLocalModelServer({
+      enableGpu: current.enableGpu,
+      modelPath: current.modelPath,
+      stateDir,
+    })
+      .then(() => clearInterval(timer))
+      .catch(() => {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 5) clearInterval(timer);
+      });
+  };
+  timer = setInterval(tick, 30_000);
+}
+
 if (isMainModule()) {
   const port = Number(process.env.PORT ?? 3000);
   const staticHost = createStaticHost({
@@ -706,10 +796,12 @@ if (isMainModule()) {
     port,
     process.env.HOST || "0.0.0.0",
   ).then(
-    () =>
+    () => {
       process.stdout.write(
         `Web static host listening on http://localhost:${port}\n`,
-      ),
+      );
+      armLocalModelRetry(resolveStateDir(process.env));
+    },
     (error) => {
       process.stderr.write(`Web static host cannot listen: ${error.message}\n`);
       process.exit(1);

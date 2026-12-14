@@ -99,6 +99,27 @@ describe("LocalModelDownloadPrompt", () => {
     expect(screen.queryByText(/127\.0\.0\.1:8125/u)).toBeNull();
   });
 
+  it("shows the current model and offers Switch when one is already served", async () => {
+    fetchSpy.mockImplementation(async (input) => {
+      if (input.includes("/api/local-model/host"))
+        return fetchJson({
+          ...hostInfo,
+          recorded_model: "current-model.gguf",
+          recorded_model_available: true,
+        });
+      throw new Error(`unexpected fetch ${input}`);
+    });
+    const { switcher } = makeSwitcher();
+    render(<LocalModelDownloadPrompt switcher={switcher} />);
+
+    expect(
+      await screen.findByText(
+        /current-model\.gguf is running on this computer/u,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Switch/u })).toBeTruthy();
+  });
+
   it("lights the button only for a .gguf path", async () => {
     const { request, switcher } = makeSwitcher();
     render(<LocalModelDownloadPrompt switcher={switcher} />);

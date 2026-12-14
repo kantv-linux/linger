@@ -239,6 +239,18 @@ export function resolveStateDir(env = process.env) {
 }
 
 /**
+ * The model recorded in this machine's local-model state: its path and launch
+ * settings regardless of whether the file is present yet. A model on a volume
+ * that mounts after the stack starts is recorded before it is reachable.
+ */
+export function recordedModel(stateDir) {
+  const state = readJson(statePaths(stateDir).statePath);
+  return state?.modelPath
+    ? { modelPath: state.modelPath, enableGpu: state.enableGpu === true }
+    : undefined;
+}
+
+/**
  * The .gguf the stack should serve at startup: an explicit LINGER_LLAMA_MODEL,
  * else the model Settings › Models last chose, else the single llm/*.gguf beside
  * the tree. No model is not an error — the stack runs and the product's model
@@ -385,7 +397,9 @@ function sleep(ms) {
  * Make sure a healthy llama-server serves `modelPath` and report its endpoint.
  * The stack's launcher and the Settings entry both call this: when one is
  * already bringing this model up, the other waits for it instead of fighting it
- * for the port, and a loser never stops the server that won.
+ * for the port, and a loser never stops the server that won. `replace` stops
+ * this runtime's own recorded server so a different .gguf can take the port —
+ * what Settings › Models does when the user names a new file.
  */
 export async function ensureLocalModelServer(options) {
   const {
@@ -393,6 +407,7 @@ export async function ensureLocalModelServer(options) {
     enableGpu = false,
     env = process.env,
     stateDir,
+    replace = false,
     port = Number(env.LINGER_LLAMA_PORT ?? DEFAULT_LLM_PORT),
   } = options;
   if (!stateDir) throw new Error("stateDir is required");
@@ -413,7 +428,20 @@ export async function ensureLocalModelServer(options) {
 
   // Something is already answering on this port: either the model wanted is
   // up (done) or another model is (not this call's to replace — say so).
-  const already = await describeServedOrigin(origin, modelPath);
+  let already;
+  try {
+    already = await describeServedOrigin(origin, modelPath);
+  } catch (error) {
+    if (!replace) throw error;
+    // A different .gguf is served: stop this runtime's own server so the new
+    // model can take the port. A foreign process (no recorded pid) is left
+    // alone — the spawn below will fail to bind and say so.
+    stopRecorded(pidPath);
+    for (let i = 0; i < 20 && (await isHealthy(origin)); i += 1) {
+      await sleep(250);
+    }
+    already = undefined;
+  }
   if (already) {
     return served(origin, alias, modelPath, port, {
       contextWindow: already.contextWindow,

@@ -14,6 +14,8 @@ interface LocalModelHostInfo {
   cores: number;
   gpus: string[];
   memory: string;
+  recorded_model?: string;
+  recorded_model_available?: boolean;
 }
 
 /** The model source the machine-side host names after it serves a .gguf. */
@@ -65,6 +67,9 @@ export function LocalModelFileEntry({
   const looksLikeModel = /\.gguf$/i.test(trimmedPath);
   const blocked = host ? host.cpu_budget.ok === false && !enableGpu : false;
   const blockedReason = blocked ? host?.cpu_budget.reason : undefined;
+  const currentModel = host?.recorded_model_available
+    ? host.recorded_model
+    : undefined;
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -96,6 +101,11 @@ export function LocalModelFileEntry({
       >
         {t(m.localModelFileTitle)}
       </label>
+      {currentModel ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          {t(m.localModelFileServing, { model: currentModel })}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <input
           autoComplete="off"
@@ -115,7 +125,7 @@ export function LocalModelFileEntry({
           tone="primary"
           type="submit"
         >
-          {t(m.localModelFileUse)}
+          {currentModel ? t(m.switchModel) : t(m.localModelFileUse)}
         </Button>
       </div>
       {trimmedPath && !looksLikeModel ? (

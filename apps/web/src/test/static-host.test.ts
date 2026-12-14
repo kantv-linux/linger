@@ -710,6 +710,45 @@ describe("Web local-model runtime routes", () => {
     expect((await response.json()).error).toMatch(/llama-server not found/u);
     await rm(state, { force: true, recursive: true });
   });
+
+  it("ensure reports no recorded model when none is set", async () => {
+    const state = await mkdtemp(join(tmpdir(), "linger-static-host-ensure-"));
+    vi.stubEnv("LINGER_STATE_DIR", state);
+    const response = await fetch(`${baseUrl}/api/local-model/ensure`, {
+      headers: { ...headers, "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.ok).toBe(true);
+    expect(body.started).toBe(false);
+    expect(body.reason).toBe("no_recorded_model");
+    await rm(state, { force: true, recursive: true });
+  });
+
+  it("ensure reports a missing model file without starting the server", async () => {
+    const state = await mkdtemp(join(tmpdir(), "linger-static-host-ensure2-"));
+    vi.stubEnv("LINGER_STATE_DIR", state);
+    await writeFile(
+      join(state, "llama-server.state.json"),
+      JSON.stringify({
+        modelPath: "/nonexistent/model.gguf",
+        enableGpu: false,
+        alias: "model.gguf",
+        port: 8125,
+      }),
+    );
+    const response = await fetch(`${baseUrl}/api/local-model/ensure`, {
+      headers: { ...headers, "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.ok).toBe(true);
+    expect(body.started).toBe(false);
+    expect(body.reason).toBe("model_file_missing");
+    await rm(state, { force: true, recursive: true });
+  });
 });
 
 async function listen(target: Server) {

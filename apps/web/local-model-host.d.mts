@@ -34,7 +34,14 @@ export declare function statePaths(stateDir: string): {
   argvPath: string;
   statePath: string;
 };
-export declare function resolveTreeDir(): string;
+export declare function resolveStateDir(env?: NodeJS.ProcessEnv): string;
+export declare function recordedModel(
+  stateDir: string,
+): { modelPath: string; enableGpu: boolean } | undefined;
+export declare function resolveLaunchModel(
+  stateDir: string,
+  env?: NodeJS.ProcessEnv,
+): string | undefined;
 export declare function llamaServerBinary(env?: NodeJS.ProcessEnv): string;
 export declare function isHealthy(origin: string): Promise<boolean>;
 export declare function readServedModel(
@@ -50,6 +57,7 @@ export declare function ensureLocalModelServer(options: {
   modelPath: string;
   enableGpu?: boolean;
   env?: NodeJS.ProcessEnv;
+  replace?: boolean;
   stateDir: string;
   port?: number;
 }): Promise<{

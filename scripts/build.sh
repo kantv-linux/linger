@@ -533,6 +533,11 @@ cleanup() {
     for pid in "${PIDS[@]:-}"; do
         [ -n "${pid}" ] && kill "${pid}" 2>/dev/null || true
     done
+    # The local-model runtime may have started llama-server after boot (a
+    # model on a volume that mounted late); stop it too.
+    local llama_pid
+    llama_pid="$(cat "${STATE_DIR}/llama-server.pid" 2>/dev/null || true)"
+    [ -n "${llama_pid}" ] && kill "${llama_pid}" 2>/dev/null || true
     rm -f "${PID_FILE}"
 }
 trap cleanup EXIT INT TERM

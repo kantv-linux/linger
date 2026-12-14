@@ -20,6 +20,7 @@ import {
   ensureLocalModelServer,
   isHealthy,
   modelAlias,
+  recordedModel,
   serverArgs,
   statePaths,
   type HostInfo,
@@ -161,6 +162,33 @@ describe("statePaths", () => {
     expect(paths.argvPath).toBe("/state/llama-server.argv");
     expect(paths.pidPath).toBe("/state/llama-server.pid");
     expect(paths.logPath).toBe("/state/llama-server.log");
+  });
+});
+
+describe("recordedModel", () => {
+  it("returns undefined when no model is recorded", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "linger-rm-none-"));
+    expect(recordedModel(dir)).toBeUndefined();
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  it("reports the recorded path and GPU flag regardless of file presence", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "linger-rm-rec-"));
+    const statePath = join(dir, "llama-server.state.json");
+    await writeFile(
+      statePath,
+      JSON.stringify({
+        modelPath: "/nonexistent/model.gguf",
+        enableGpu: true,
+        alias: "model.gguf",
+        port: 8125,
+      }),
+    );
+    expect(recordedModel(dir)).toEqual({
+      modelPath: "/nonexistent/model.gguf",
+      enableGpu: true,
+    });
+    await rm(dir, { force: true, recursive: true });
   });
 });
 
@@ -337,5 +365,74 @@ describe("concurrent starts of one llama-server", () => {
         stateDir: fake.stateDir,
       }),
     ).rejects.toThrow(/already serving/u);
+  });
+});
+
+describe("model replacement (replace option)", () => {
+  const cleanups: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0)) await cleanup();
+  });
+
+  it("stops the recorded server and serves a different .gguf when replace is set", async () => {
+    const fake = await fakeRuntime();
+    cleanups.push(() => stopRecordedOf(fake.stateDir));
+    const port = await freePort();
+    const env = { ...process.env, LINGER_LLAMA_BIN: fake.bin };
+
+    // Start the first model.
+    const first = await ensureLocalModelServer({
+      enableGpu: false,
+      env,
+      modelPath: fake.modelPath,
+      port,
+      stateDir: fake.stateDir,
+    });
+    expect(first.reused).toBe(false);
+
+    // A second .gguf takes the port through replace.
+    const other = join(fake.stateDir, "..", "other.gguf");
+    await writeFile(other, "gguf");
+    const second = await ensureLocalModelServer({
+      enableGpu: false,
+      env,
+      modelPath: other,
+      port,
+      replace: true,
+      stateDir: fake.stateDir,
+    });
+    expect(second.reused).toBe(false);
+    expect(second.alias).toBe("other.gguf");
+
+    // The recorded server is the new one.
+    const pid = await recordedPid(fake.stateDir);
+    expect(pid).toBeGreaterThan(0);
+  });
+
+  it("reuses the running server when replace is set but the model is the same", async () => {
+    const fake = await fakeRuntime();
+    cleanups.push(() => stopRecordedOf(fake.stateDir));
+    const port = await freePort();
+    const env = { ...process.env, LINGER_LLAMA_BIN: fake.bin };
+
+    const first = await ensureLocalModelServer({
+      enableGpu: false,
+      env,
+      modelPath: fake.modelPath,
+      port,
+      stateDir: fake.stateDir,
+    });
+    expect(first.reused).toBe(false);
+
+    const again = await ensureLocalModelServer({
+      enableGpu: false,
+      env,
+      modelPath: fake.modelPath,
+      port,
+      replace: true,
+      stateDir: fake.stateDir,
+    });
+    expect(again.reused).toBe(true);
+    expect(again.alias).toBe(first.alias);
   });
 });
